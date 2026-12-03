@@ -153,3 +153,39 @@ func TestCloudflaredShimOnlyWhenRequested(t *testing.T) {
 		t.Fatal("implicit cloudflare login")
 	}
 }
+
+func TestCertificateFailureIsActionableWithoutLeakingRequest(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("untrusted receiver was reached")
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("BEAM_AUTH_TOKEN", "TASK_SYNTHETIC_SECRET")
+	for _, key := range []string{"BEAM_ACCESS_TOKEN", "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"} {
+		t.Setenv(key, "")
+	}
+	var out, stderr bytes.Buffer
+	endpoint := srv.URL + "/private-path-marker"
+	code, err := Run(context.Background(), "resolve", []string{endpoint + "/api/v2/beam/publications/task-fixture", "--to", endpoint, "--state", filepath.Join(dir, "state.sqlite"), "--json"}, strings.NewReader(""), &out, &stderr)
+	if err != nil || code != 6 {
+		t.Fatal(code, err, out.String(), stderr.String())
+	}
+	var reply struct {
+		OK    bool
+		Error struct{ Code, Retry, Message string }
+	}
+	if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.OK || reply.Error.Code != "transport_failed" || reply.Error.Retry != "same_request" {
+		t.Fatal(out.String())
+	}
+	if !strings.Contains(reply.Error.Message, "TLS certificate verification failed") || !strings.Contains(reply.Error.Message, "CA trust") || !strings.Contains(reply.Error.Message, "Do not disable") {
+		t.Fatal("missing actionable certificate guidance:", out.String())
+	}
+	for _, secret := range []string{srv.URL, "private-path-marker", "TASK_SYNTHETIC_SECRET", "x509:", "Get "} {
+		if strings.Contains(out.String()+stderr.String(), secret) {
+			t.Fatalf("request detail leaked: %q", secret)
+		}
+	}
+}
