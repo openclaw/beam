@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,9 +56,14 @@ type Error struct {
 	Code  string
 	HTTP  int
 	Retry string
+
+	certificateFailure bool
 }
 
 func (e *Error) Error() string {
+	if e.Code == "transport_failed" && e.certificateFailure {
+		return "Beam receiver: transport_failed: TLS certificate verification failed. Check the configured endpoint or proxy certificate, hostname, and maintained CA trust with its operator. Do not disable certificate verification."
+	}
 	switch e.Code {
 	case "unsupported_packet_version":
 		return "This receiver does not support this packet version. Choose a compatible receiver (v3 for saved goals) or transfer the reviewed file directly."
@@ -250,7 +256,10 @@ func (c *Client) request(ctx context.Context, method, suffix string, body []byte
 		if ctx.Err() != nil {
 			return response{}, ctx.Err()
 		}
-		return response{}, failure("transport_failed", "same_request")
+		transportError := failure("transport_failed", "same_request")
+		var certificateError *tls.CertificateVerificationError
+		transportError.certificateFailure = errors.As(err, &certificateError)
+		return response{}, transportError
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))

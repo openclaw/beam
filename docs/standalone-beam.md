@@ -305,6 +305,8 @@ Every v2 write carries a client-generated `Idempotency-Key` (UUID). For continue
 | `412 revision_changed`                                           | Fetch authorized head metadata. Preview the new content before creating another release intent.                      |
 | `429 rate_limited` / `503 temporary` / connection lost           | Respect retry hints. Reuse the frozen identity. Query status before reissuing a possibly completed operation.        |
 
+Certificate-verification failures retain `transport_failed`, `retry: same_request`, and CLI exit 6, with guidance to check the configured endpoint or proxy certificate, hostname, and maintained CA trust with its operator. Correct the certificate or trust configuration before retrying; do not disable certificate verification. The diagnostic does not identify a particular revoked key or expose the endpoint, credentials, or raw transport error.
+
 Errors return `{ok:false,error:{code,retry,message},requestId?}` without transcript excerpts or credentials. `retry` is `never`, `same_request` or `after_reconcile`. To use the v1 wire contract, select the exact legacy endpoint. Authentication failures, transport errors and proxy responses do not trigger an automatic downgrade. Explicit handoff to a known snapshot-only receiver returns unsupported while the source remains writable.
 
 ### Journal and failure recovery
