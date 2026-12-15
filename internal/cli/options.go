@@ -18,7 +18,7 @@ type options struct {
 }
 
 var optionsFor = map[string]string{
-	"bundle create": "attach strip-png-metadata out expect-digest json", "bundle inspect": "expect-digest json", "bundle preview": "out expect-digest json",
+	"bundle create": "attach strip-png-metadata compression out expect-digest json", "bundle inspect": "expect-digest json", "bundle preview": "out expect-digest json",
 	"capabilities": "json", "doctor": "json adapter profile-dir endpoint", "adapter": "in adapter profile-dir endpoint",
 	"list": "from cursor limit json adapter profile-dir endpoint", "pack": "from session branch out omit redact json adapter profile-dir endpoint",
 	"adapter test": "in adapter fixture session mode out state json profile-dir endpoint",

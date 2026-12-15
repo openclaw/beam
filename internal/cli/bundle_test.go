@@ -163,3 +163,42 @@ func TestBundleRedirectedInputPreserved(t *testing.T) {
 		})
 	}
 }
+
+func TestBundleCompressionCLI(t *testing.T) {
+	note := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(note, []byte(strings.Repeat("reviewed note\n", 10000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw := runBundleCLI(t, "message", "pack", "--from", "file", "--session", "-")
+	stored := runBundleCLI(t, string(raw), "bundle", "create", "-", "--attach", note, "--out", "-")
+	for _, mode := range []string{"store", "fast", "best"} {
+		blob := runBundleCLI(t, string(raw), "bundle", "create", "-", "--attach", note, "--out", "-", "--compression", mode)
+		b, err := bundle.Read(blob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(b.PacketBytes, raw) {
+			t.Fatal("packet changed")
+		}
+		if mode == "store" && !bytes.Equal(stored, blob) {
+			t.Fatal("default changed")
+		}
+		if mode != "store" && len(blob) >= len(stored) {
+			t.Fatal("compression did not save bytes")
+		}
+		runBundleCLI(t, string(blob), "bundle", "inspect", "-", "--expect-digest", packet.Digest(blob))
+		runBundleCLI(t, string(blob), "bundle", "preview", "-", "--out", "-")
+	}
+	dst := filepath.Join(t.TempDir(), "existing.zip")
+	if err := os.WriteFile(dst, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{{"--compression", "typo"}, {"--compression"}, {"--compression", "fast", "--compression", "best"}} {
+		args := append([]string{"bundle", "create", "-", "--attach", note, "--out", dst}, flags...)
+		code, _, _ := invoke(t, App{}, string(raw), args...)
+		got, err := os.ReadFile(dst)
+		if code == 0 || err != nil || string(got) != "existing" {
+			t.Fatal("invalid compression replaced output")
+		}
+	}
+}
