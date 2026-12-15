@@ -61,6 +61,7 @@ func bundleCommand(cmd string, o options, in io.Reader, out io.Writer) (any, err
 	if cmd == "bundle create" {
 		artifact, m, err = bundle.Create(raw, bundle.CreateOptions{
 			Paths: o.attachments, StripPNGMetadata: o.values["strip-png-metadata"] != "",
+			Compression: o.values["compression"],
 		})
 		if err != nil {
 			return nil, err
