@@ -82,6 +82,20 @@ beam share task.beam.json --to https://gateway.example
 
 </details>
 
+## Smaller conversation handoffs
+
+Keep the opening request and latest work instead of the full trace:
+
+```sh
+beam pack --from codex --session SESSION_ID --compact --out compact.beam.json
+beam compact task.beam.json --head 2 --tail 6 --summary-chars 3000 --out compact.beam.json
+```
+
+The middle is replaced by a labelled, local extractive summary after cleaning.
+Defaults keep 2 opening and 6 recent items; no model call is made. Review the
+compact output before sending. See [compact mode](docs/compact.md) for limits,
+summary-only output, provenance and safety behavior.
+
 ## Images and files
 
 Bundle screenshots, PDFs, text, audio, or video with a reviewed conversation. Choose each attachment explicitly. By default Beam keeps each file’s original bytes, including embedded metadata. Check the files as well as the messages before sharing.
