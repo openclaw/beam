@@ -20,13 +20,14 @@ type options struct {
 var optionsFor = map[string]string{
 	"bundle create": "attach strip-png-metadata compression out expect-digest json", "bundle inspect": "expect-digest json", "bundle preview": "out expect-digest json",
 	"capabilities": "json", "doctor": "json adapter profile-dir endpoint", "adapter": "in adapter profile-dir endpoint",
-	"list": "from cursor limit json adapter profile-dir endpoint", "pack": "from session branch out omit redact json adapter profile-dir endpoint",
+	"list": "from cursor limit json adapter profile-dir endpoint", "pack": "from session branch out omit redact json adapter profile-dir endpoint compact head tail summary-chars",
+	"compact":      "out expect-digest json head tail summary-chars",
 	"adapter test": "in adapter fixture session mode out state json profile-dir endpoint",
 	"plan":         "in mode expect-digest json adapter",
 	"review":       "keep omit expect-digest out json",
 	"clean":        "protocol omit redact", "inspect": "json", "convert": "packet-version out json", "render": "out",
 	"open":    "in message mode operation-id request-id expect-digest json adapter out state",
-	"push":    "from session branch to mode message operation-id request-id expect-digest dry-run omit redact out json adapter state profile-dir endpoint",
+	"push":    "from session branch to mode message operation-id request-id expect-digest dry-run omit redact out json adapter state profile-dir endpoint compact head tail summary-chars",
 	"resolve": "in handle json adapter", "send": "in handle request-id message json adapter state",
 	"lookup": "in operation-id json adapter state",
 }
@@ -51,7 +52,7 @@ func parseOptions(cmd string, args []string) (options, error) {
 		if !allowed[name] {
 			return o, fmt.Errorf("unknown --%s for %s", name, cmd)
 		}
-		if name == "json" || name == "dry-run" || name == "strip-png-metadata" {
+		if name == "json" || name == "dry-run" || name == "strip-png-metadata" || name == "compact" {
 			if equals {
 				return o, fmt.Errorf("--%s takes no value", name)
 			}
@@ -88,6 +89,28 @@ func parseOptions(cmd string, args []string) (options, error) {
 				return o, fmt.Errorf("duplicate --%s", name)
 			}
 			o.values[name] = value
+		}
+	}
+	if cmd == "compact" || o.values["compact"] != "" {
+		c := clean.CompactOptions{Head: clean.DefaultCompactHead, Tail: clean.DefaultCompactTail, SummaryChars: clean.DefaultSummaryChars}
+		for name, dst := range map[string]*int{"head": &c.Head, "tail": &c.Tail, "summary-chars": &c.SummaryChars} {
+			if raw, ok := o.values[name]; ok {
+				n, err := strconv.Atoi(raw)
+				if err != nil {
+					return o, fmt.Errorf("--%s requires an integer", name)
+				}
+				*dst = n
+			}
+		}
+		if err := c.Validate(); err != nil {
+			return o, err
+		}
+		o.clean.Compact = &c
+	} else {
+		for _, name := range []string{"head", "tail", "summary-chars"} {
+			if _, ok := o.values[name]; ok {
+				return o, fmt.Errorf("--%s requires --compact", name)
+			}
 		}
 	}
 	return o, nil
