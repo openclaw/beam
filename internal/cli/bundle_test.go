@@ -202,3 +202,37 @@ func TestBundleCompressionCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestBundleStorageStats(t *testing.T) {
+	dir := t.TempDir()
+	note := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(note, []byte(strings.Repeat("notes\n", 1000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw := runBundleCLI(t, "message", "pack", "--from", "file", "--session", "-")
+	for _, mode := range []string{"store", "fast", "best"} {
+		dst := filepath.Join(dir, mode+".zip")
+		created := runBundleCLI(t, string(raw), "bundle", "create", "-", "--attach", note, "--out", dst, "--compression", mode, "--json")
+		blob, err := os.ReadFile(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inspected := runBundleCLI(t, string(blob), "bundle", "inspect", "-", "--json")
+		var a, b struct {
+			Result struct{ Storage bundle.StorageStats }
+		}
+		if err := json.Unmarshal(created, &a); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(inspected, &b); err != nil {
+			t.Fatal(err)
+		}
+		s := a.Result.Storage
+		if s != b.Result.Storage || s.ArchiveBytes != int64(len(blob)) || s.ContentBytes <= 6000 || s.CompressedBytes >= s.ArchiveBytes || s.SavedBytes != s.ContentBytes-s.CompressedBytes {
+			t.Fatalf("wrong statistics: %+v", s)
+		}
+		if mode == "store" && s.SavedBytes != 0 || mode != "store" && s.SavedBytes <= 0 {
+			t.Fatalf("wrong savings: %+v", s)
+		}
+	}
+}
