@@ -170,7 +170,8 @@ func TestBundleCompressionCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := runBundleCLI(t, "message", "pack", "--from", "file", "--session", "-")
-	stored := runBundleCLI(t, string(raw), "bundle", "create", "-", "--attach", note, "--out", "-")
+	stored := runBundleCLI(t, string(raw), "bundle", "create", "-", "--attach", note, "--out", "-", "--compression", "store")
+	defaultBlob := runBundleCLI(t, string(raw), "bundle", "create", "-", "--attach", note, "--out", "-")
 	for _, mode := range []string{"store", "fast", "best"} {
 		blob := runBundleCLI(t, string(raw), "bundle", "create", "-", "--attach", note, "--out", "-", "--compression", mode)
 		b, err := bundle.Read(blob)
@@ -181,7 +182,10 @@ func TestBundleCompressionCLI(t *testing.T) {
 			t.Fatal("packet changed")
 		}
 		if mode == "store" && !bytes.Equal(stored, blob) {
-			t.Fatal("default changed")
+			t.Fatal("stored output changed")
+		}
+		if mode == "fast" && !bytes.Equal(defaultBlob, blob) {
+			t.Fatal("default must be fast")
 		}
 		if mode != "store" && len(blob) >= len(stored) {
 			t.Fatal("compression did not save bytes")

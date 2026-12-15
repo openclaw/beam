@@ -7,34 +7,49 @@ import (
 	"hash/crc32"
 )
 
-// addEntry keeps the stored representation unless DEFLATE actually saves bytes.
-func addEntry(z *zip.Writer, name string, data []byte, compression string) error {
-	if compression != "" && compression != "store" {
+// entryWriter reuses one compressor and scratch buffer within a single bundle.
+// It never shares compression history across bundles or entries.
+type entryWriter struct {
+	zip        *zip.Writer
+	scratch    bytes.Buffer
+	compressor *flate.Writer
+	level      int
+}
+
+// add keeps the stored representation unless DEFLATE actually saves bytes.
+func (e *entryWriter) add(name string, data []byte, compression string) error {
+	if compression != "store" {
 		level := flate.BestSpeed
 		if compression == "best" {
 			level = flate.BestCompression
 		}
-		var buf bytes.Buffer
-		w, err := flate.NewWriter(&buf, level)
-		if err != nil {
-			return err
+		e.scratch.Reset()
+		if e.compressor == nil || e.level != level {
+			w, err := flate.NewWriter(&e.scratch, level)
+			if err != nil {
+				return err
+			}
+			e.compressor, e.level = w, level
+		} else {
+			e.compressor.Reset(&e.scratch)
 		}
+		w := e.compressor
 		if _, err := w.Write(data); err != nil {
 			return err
 		}
 		if err := w.Close(); err != nil {
 			return err
 		}
-		if buf.Len() < len(data) {
-			entry, err := z.CreateRaw(&zip.FileHeader{Name: name, Method: zip.Deflate, CreatorVersion: 20, ReaderVersion: 20, CRC32: crc32.ChecksumIEEE(data), CompressedSize64: uint64(buf.Len()), UncompressedSize64: uint64(len(data))})
+		if e.scratch.Len() < len(data) {
+			entry, err := e.zip.CreateRaw(&zip.FileHeader{Name: name, Method: zip.Deflate, CreatorVersion: 20, ReaderVersion: 20, CRC32: crc32.ChecksumIEEE(data), CompressedSize64: uint64(e.scratch.Len()), UncompressedSize64: uint64(len(data))})
 			if err != nil {
 				return err
 			}
-			_, err = entry.Write(buf.Bytes())
+			_, err = entry.Write(e.scratch.Bytes())
 			return err
 		}
 	}
-	entry, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+	entry, err := e.zip.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
 	if err != nil {
 		return err
 	}
