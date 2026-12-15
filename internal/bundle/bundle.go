@@ -212,14 +212,14 @@ func Read(blob []byte) (*Bundle, error) {
 	}
 	members := make(map[string]*zip.File, len(z.File))
 	for _, f := range z.File {
-		if f.Method != zip.Store || !f.Mode().IsRegular() || members[f.Name] != nil {
-			return nil, errors.New("expected unique, stored regular ZIP entries")
+		if (f.Method != zip.Store && f.Method != zip.Deflate) || !f.Mode().IsRegular() || members[f.Name] != nil {
+			return nil, errors.New("expected unique, stored or deflated regular ZIP entries")
 		}
 		members[f.Name] = f
 	}
 	take := func(name string, limit int) ([]byte, error) {
 		f := members[name]
-		if f == nil || f.UncompressedSize64 > uint64(limit) || f.CompressedSize64 != f.UncompressedSize64 {
+		if f == nil || f.UncompressedSize64 > uint64(limit) || (f.Method == zip.Store && f.CompressedSize64 != f.UncompressedSize64) {
 			return nil, fmt.Errorf("missing or oversized bundle member %q", name)
 		}
 		delete(members, name)
