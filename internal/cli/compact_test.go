@@ -105,3 +105,24 @@ func TestCompactInvalidOptionsPreserveOutput(t *testing.T) {
 		t.Fatal("accepted inactive compact flags")
 	}
 }
+
+func TestCompactRedirectedInputPreserved(t *testing.T) {
+	raw := compactInput(t)
+	path := filepath.Join(t.TempDir(), "source.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	var out, stderr bytes.Buffer
+	if (App{}).Run(t.Context(), []string{"compact", "-", "--out", path}, in, &out, &stderr) == 0 {
+		t.Fatal("overwrote redirected stdin")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(raw, got) {
+		t.Fatal("redirected source changed")
+	}
+}

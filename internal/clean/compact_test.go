@@ -161,3 +161,27 @@ func TestCompactDoesNotExpandShortTraces(t *testing.T) {
 		t.Fatal("summary did not reduce trace")
 	}
 }
+
+func TestCompactNeverExpandsEncodedPacket(t *testing.T) {
+	for count := 3; count <= 15; count++ {
+		for length := 1; length <= 140; length += 3 {
+			c := candidate()
+			for range count {
+				c.Items = append(c.Items, Item{Type: "other", Text: strings.Repeat("word ", length)})
+			}
+			original, _, err := Build(c, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, _, err := Build(c, Options{Compact: &CompactOptions{1, 1, 256}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, _ := packet.Marshal(original)
+			after, _ := packet.Marshal(p)
+			if len(after) > len(before) {
+				t.Fatalf("%d items, %d words: compact expanded %d to %d", count, length, len(before), len(after))
+			}
+		}
+	}
+}
