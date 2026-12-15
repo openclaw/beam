@@ -31,7 +31,7 @@ func BenchmarkBundleCompression(b *testing.B) {
 		{"text", []string{note}}, {"media", []string{image}}, {"mixed", []string{note, image}},
 	} {
 		b.Run(fixture.name, func(b *testing.B) {
-			stored, _, err := Create(raw, CreateOptions{Paths: fixture.paths})
+			stored, _, err := Create(raw, CreateOptions{Paths: fixture.paths, Compression: "store"})
 			if err != nil {
 				b.Fatal(err)
 			}

@@ -117,7 +117,7 @@ func readSelection(name string, limit int) ([]byte, error) {
 type CreateOptions struct {
 	Paths            []string
 	StripPNGMetadata bool
-	// Compression is store (the default), fast, or best.
+	// Compression is fast (the default), best, or store for legacy readers.
 	Compression string
 }
 
@@ -134,7 +134,8 @@ func Create(raw []byte, opts CreateOptions) ([]byte, Manifest, error) {
 		return nil, m, fmt.Errorf("select 1 to %d files with --attach", MaxAssets)
 	}
 	z := zip.NewWriter(&buf)
-	if err := addEntry(z, packetPath, raw, opts.Compression); err != nil {
+	entries := entryWriter{zip: z}
+	if err := entries.add(packetPath, raw, opts.Compression); err != nil {
 		return nil, m, err
 	}
 	remaining := MaxTotalBytes
@@ -162,7 +163,7 @@ func Create(raw []byte, opts CreateOptions) ([]byte, Manifest, error) {
 		if err != nil {
 			return nil, m, err
 		}
-		if err := addEntry(z, asset.Path, data, assetCompression(asset.MediaType, opts.Compression)); err != nil {
+		if err := entries.add(asset.Path, data, assetCompression(asset.MediaType, opts.Compression)); err != nil {
 			return nil, m, err
 		}
 		m.Assets = append(m.Assets, asset)
@@ -175,7 +176,7 @@ func Create(raw []byte, opts CreateOptions) ([]byte, Manifest, error) {
 	if len(meta) > maxManifestBytes {
 		return nil, m, errors.New("asset manifest exceeds its byte limit")
 	}
-	if err := addEntry(z, manifestPath, meta, opts.Compression); err != nil {
+	if err := entries.add(manifestPath, meta, opts.Compression); err != nil {
 		return nil, m, err
 	}
 	if err := z.Close(); err != nil {

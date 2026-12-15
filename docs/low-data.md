@@ -1,6 +1,6 @@
 # Low-data transfers
 
-Compression is opt-in. It changes the ZIP encoding, not the reviewed packet or
+Fast adaptive compression is the default. It changes the ZIP encoding, not the reviewed packet or
 attachment bytes. The packet and file digests remain the same; the ZIP digest
 changes. Inspect the final ZIP before sending it.
 
@@ -12,9 +12,9 @@ beam bundle preview task.beam.zip --out task.html
 
 ## Choose a mode
 
-- `store` (default): no compression. Use this for Beam readers that predate
+- `store`: no compression. Use this for Beam readers that predate
   DEFLATE support, or when creating an uncompressed archive is intentional.
-- `fast`: ZIP DEFLATE at Go's best-speed level. Start here on metered links.
+- `fast` (default): ZIP DEFLATE at Go's best-speed level. Start here on metered links.
 - `best`: ZIP DEFLATE at Go's best-compression level. Try this when transfer
   size matters more than packing time. It is not guaranteed to beat `fast`
   on every input; compare the archive sizes.

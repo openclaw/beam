@@ -20,7 +20,7 @@ func compressedFixture(t *testing.T) []byte {
 	if err := os.WriteFile(note, bytes.Repeat([]byte("reviewed note\n"), 100), 0600); err != nil {
 		t.Fatal(err)
 	}
-	stored, _, err := Create(raw, CreateOptions{Paths: []string{note}})
+	stored, _, err := Create(raw, CreateOptions{Paths: []string{note}, Compression: "store"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestAdaptiveCompression(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths := []string{note, "../../site/beam-cover.webp"}
-	stored, m, err := Create(raw, CreateOptions{Paths: paths})
+	stored, m, err := Create(raw, CreateOptions{Paths: paths, Compression: "store"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestCompressionRetainsSmallEntries(t *testing.T) {
 	for _, mode := range []string{"", "store", "fast", "best"} {
 		var buf bytes.Buffer
 		z := zip.NewWriter(&buf)
-		if err := addEntry(z, "tiny", []byte("x"), mode); err != nil {
+		if err := (&entryWriter{zip: z}).add("tiny", []byte("x"), mode); err != nil {
 			t.Fatal(err)
 		}
 		if err := z.Close(); err != nil {
