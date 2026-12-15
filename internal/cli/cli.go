@@ -20,6 +20,8 @@ const usage = `Usage: beam COMMAND [options]
   beam doctor [--json]                       Probe available harness integrations
   beam list --from HARNESS                   List local, selectable conversations
   beam pack --from HARNESS --session ID      Write a reviewed packet (--out FILE or stdout)
+  beam compact FILE [--head X --tail N]      Keep edges and summarize the middle locally
+  beam pack ... --compact                    Compact before automatic tail truncation
   beam clean --protocol 1                    Clean one selected history projection from stdin
   beam bundle create PACKET --attach FILE --out ZIP     Add files to a portable bundle
                        [--strip-png-metadata]           Re-encode static PNGs without metadata
@@ -164,7 +166,7 @@ func hasOption(args []string, prefix string) bool {
 }
 
 func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, in io.Reader, out, stderr io.Writer) (any, error) {
-	withFile := cmd == "bundle create" || cmd == "bundle inspect" || cmd == "bundle preview" || cmd == "plan" || cmd == "review" || cmd == "inspect" || cmd == "render" || cmd == "open" || cmd == "convert"
+	withFile := cmd == "bundle create" || cmd == "bundle inspect" || cmd == "bundle preview" || cmd == "plan" || cmd == "review" || cmd == "compact" || cmd == "inspect" || cmd == "render" || cmd == "open" || cmd == "convert"
 	if withFile && len(o.args) != 1 {
 		return nil, fmt.Errorf("%s requires exactly one file or -", cmd)
 	}
@@ -190,6 +192,7 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 			"bundleTransforms":         []string{"strip-png-metadata"},
 			"bundleCompression":        []string{"store", "fast", "best"},
 			"defaultBundleCompression": "fast",
+			"compact":                  map[string]any{"summary": "local-extractive", "head": 2, "tail": 6, "summaryChars": 3000},
 		}
 		if a.Legacy != nil {
 			info["skillProtocols"] = []int{1}
@@ -273,13 +276,16 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 			return nil, err
 		}
 		return open(ctx, dst, p, o)
-	case "inspect", "review", "render", "plan", "open", "convert":
+	case "inspect", "review", "compact", "render", "plan", "open", "convert":
 		p, b, err := inputPacket(o.args[0], in)
 		if err != nil {
 			return nil, err
 		}
 		if err := matchDigest(o.values["expect-digest"], b); err != nil {
 			return nil, err
+		}
+		if cmd == "compact" {
+			return compactCommand(o, b, in, out)
 		}
 		if cmd == "review" {
 			return review(p, b, o, out)
