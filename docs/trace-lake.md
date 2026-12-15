@@ -45,7 +45,7 @@ Neither destination grants permission to publish source conversations.
 
 ## Beam boundary and export design
 
-The repository audit on 2026-12-15 found native destination handoffs and Markdown
+The repository audit of main `dfbdc6b` on 2026-12-15 found native destination handoffs and Markdown
 rendering, but no Hugging Face/STS, ATIF, S3 or Parquet exporter. The earlier
 request for those destinations was not implementation evidence.
 
@@ -72,6 +72,8 @@ The first export should therefore:
 - Keep ordinary export lossless relative to the packet. To export a compact view,
   create and review that view explicitly first.
 - Require a separate destination/privacy decision before any future upload.
+
+The [local HF exporter](hugging-face.md) implements this portable-view boundary.
 
 ATIF is a separate trajectory schema, not an alias for STS. Supporting it needs
 its own mapping and conformance tests. A full-fidelity collection pipeline,

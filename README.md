@@ -122,6 +122,20 @@ On builds that list `strip-png-metadata` under `bundleTransforms` in `beam capab
 
 Other bundle types travel as a ZIP. On a text-only Gateway, share the reviewed packet and send the ZIP separately. [View the example](https://openclaw.github.io/beam/example.html) · [Bundle format and limits](docs/standalone-beam.md#portable-asset-bundles)
 
+## Hugging Face traces
+
+Export a reviewed packet as local Hugging Face-compatible JSONL:
+
+```sh
+beam export task.beam.json --format hf --out task.jsonl
+```
+
+This preserves the selected visible messages and their provenance, not full
+tool/reasoning traces. It does not upload anything. Existing files are never
+replaced. See [Hugging Face export](docs/hugging-face.md) for review, compact views,
+metadata and private-upload examples, and [trace-lake design](docs/trace-lake.md)
+for the collection/storage boundary.
+
 ## Other export destinations
 
 | Destination | Result |

@@ -32,6 +32,7 @@ const usage = `Usage: beam COMMAND [options]
   beam review FILE                           Number visible items; edit with --keep N or --omit N
   beam convert FILE --packet-version 1       Prepare and preview an explicit v1 projection
   beam render FILE [--out FILE]              Render a packet as quoted Markdown
+  beam export FILE --format hf [--out FILE]  Export reviewed text as Hugging Face JSONL (no upload)
   beam plan FILE --in HARNESS                 Preview destination behavior without opening or sending
   beam open FILE --in HARNESS                Open an independent copy or reviewed reference
   beam push --from A --session ID --to B     Copy one selected conversation to another harness
@@ -166,7 +167,7 @@ func hasOption(args []string, prefix string) bool {
 }
 
 func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, in io.Reader, out, stderr io.Writer) (any, error) {
-	withFile := cmd == "bundle create" || cmd == "bundle inspect" || cmd == "bundle preview" || cmd == "plan" || cmd == "review" || cmd == "compact" || cmd == "inspect" || cmd == "render" || cmd == "open" || cmd == "convert"
+	withFile := cmd == "bundle create" || cmd == "bundle inspect" || cmd == "bundle preview" || cmd == "plan" || cmd == "review" || cmd == "compact" || cmd == "export" || cmd == "inspect" || cmd == "render" || cmd == "open" || cmd == "convert"
 	if withFile && len(o.args) != 1 {
 		return nil, fmt.Errorf("%s requires exactly one file or -", cmd)
 	}
@@ -192,6 +193,7 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 			"bundleTransforms":         []string{"strip-png-metadata"},
 			"bundleCompression":        []string{"store", "fast", "best"},
 			"defaultBundleCompression": "fast",
+			"exportFormats":            []string{"hf"},
 			"compact":                  map[string]any{"summary": "local-extractive", "head": 2, "tail": 6, "summaryChars": 3000},
 		}
 		if a.Legacy != nil {
@@ -276,7 +278,7 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 			return nil, err
 		}
 		return open(ctx, dst, p, o)
-	case "inspect", "review", "compact", "render", "plan", "open", "convert":
+	case "inspect", "review", "compact", "export", "render", "plan", "open", "convert":
 		p, b, err := inputPacket(o.args[0], in)
 		if err != nil {
 			return nil, err
@@ -286,6 +288,9 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 		}
 		if cmd == "compact" {
 			return compactCommand(o, b, in, out)
+		}
+		if cmd == "export" {
+			return exportCommand(o, b, out)
 		}
 		if cmd == "review" {
 			return review(p, b, o, out)
