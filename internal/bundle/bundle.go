@@ -44,7 +44,16 @@ type Manifest struct {
 	Assets       []Asset `json:"assets"`
 }
 
+// StorageStats distinguishes encoded content from ZIP framing overhead.
+type StorageStats struct {
+	ArchiveBytes    int64 `json:"archiveBytes"`
+	ContentBytes    int64 `json:"contentBytes"`
+	CompressedBytes int64 `json:"compressedBytes"`
+	SavedBytes      int64 `json:"savedBytes"`
+}
+
 type Bundle struct {
+	Storage     StorageStats
 	Manifest    Manifest
 	Packet      packet.Packet
 	PacketBytes []byte
@@ -273,6 +282,12 @@ func Read(blob []byte) (*Bundle, error) {
 		b.files = append(b.files, data)
 		remaining -= len(data)
 	}
+	b.Storage.ArchiveBytes = int64(len(blob))
+	for _, f := range z.File {
+		b.Storage.ContentBytes += int64(f.UncompressedSize64)
+		b.Storage.CompressedBytes += int64(f.CompressedSize64)
+	}
+	b.Storage.SavedBytes = b.Storage.ContentBytes - b.Storage.CompressedBytes
 	return b, nil
 }
 

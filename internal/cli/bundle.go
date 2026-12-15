@@ -58,6 +58,7 @@ func bundleCommand(cmd string, o options, in io.Reader, out io.Writer) (any, err
 	var m bundle.Manifest
 	var artifact []byte
 	var digest string
+	var storage bundle.StorageStats
 	if cmd == "bundle create" {
 		artifact, m, err = bundle.Create(raw, bundle.CreateOptions{
 			Paths: o.attachments, StripPNGMetadata: o.values["strip-png-metadata"] != "",
@@ -66,12 +67,18 @@ func bundleCommand(cmd string, o options, in io.Reader, out io.Writer) (any, err
 		if err != nil {
 			return nil, err
 		}
+		created, err := bundle.Read(artifact)
+		if err != nil {
+			return nil, err
+		}
+		storage = created.Storage
 		digest = packet.Digest(artifact)
 	} else {
 		b, err := bundle.Read(raw)
 		if err != nil {
 			return nil, err
 		}
+		storage = b.Storage
 		digest = packet.Digest(raw)
 		m = b.Manifest
 		if cmd == "bundle preview" {
@@ -90,7 +97,8 @@ func bundleCommand(cmd string, o options, in io.Reader, out io.Writer) (any, err
 		}
 	}
 	return struct {
-		Digest   string          `json:"bundleDigest"`
-		Manifest bundle.Manifest `json:"manifest"`
-	}{digest, m}, nil
+		Digest   string              `json:"bundleDigest"`
+		Manifest bundle.Manifest     `json:"manifest"`
+		Storage  bundle.StorageStats `json:"storage"`
+	}{digest, m, storage}, nil
 }
