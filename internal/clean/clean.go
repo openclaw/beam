@@ -41,11 +41,13 @@ type Candidate struct {
 }
 
 type Options struct {
+	Compact        *CompactOptions
 	OmitItems      []int
 	RedactLiterals []string
 }
 
 type Report struct {
+	CompactedItems   int  `json:"compactedItems,omitempty"`
 	Redactions       int  `json:"redactions"`
 	Omissions        int  `json:"omissions"`
 	LossyConversions int  `json:"lossyConversions"`
@@ -62,6 +64,11 @@ func ParseCandidate(data []byte) (Candidate, error) {
 
 func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 	var r Report
+	if opts.Compact != nil {
+		if err := opts.Compact.Validate(); err != nil {
+			return packet.Packet{}, r, err
+		}
+	}
 	if c.Completeness != "partial" && c.Completeness != "complete" {
 		return packet.Packet{}, r, errors.New("invalid completeness")
 	}
@@ -156,6 +163,10 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 		}
 		p.Items = []packet.Item{{Type: "other", Text: "No shareable conversation messages were recorded; the saved goal is included separately."}}
 	}
+	if opts.Compact != nil {
+		p.Items, speakers, r.CompactedItems = compactItems(p.Items, speakers, *opts.Compact)
+		r.Truncated = r.Truncated || r.CompactedItems > 0
+	}
 	if n := len(p.Items) - packet.MaxItems; n > 0 {
 		p.Items = p.Items[n:]
 		speakers = speakers[n:]
@@ -176,6 +187,9 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 		return p, r, nil
 	} else if err != packet.ErrTooLarge {
 		return packet.Packet{}, r, err
+	}
+	if opts.Compact != nil {
+		return packet.Packet{}, r, errors.New("compact selection exceeds packet byte limit; reduce head, tail, or summary size")
 	}
 	// Removing an older item only reduces the minimum wire size. Find the
 	// longest suffix the packet writer accepts with the truncation flag set.
