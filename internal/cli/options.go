@@ -22,6 +22,7 @@ var optionsFor = map[string]string{
 	"capabilities": "json", "doctor": "json adapter profile-dir endpoint", "adapter": "in adapter profile-dir endpoint",
 	"list": "from cursor limit json adapter profile-dir endpoint", "pack": "from session branch out omit redact json adapter profile-dir endpoint compact head tail summary-chars",
 	"compact":      "out expect-digest json head tail summary-chars",
+	"export":       "format out expect-digest json",
 	"adapter test": "in adapter fixture session mode out state json profile-dir endpoint",
 	"plan":         "in mode expect-digest json adapter",
 	"review":       "keep omit expect-digest out json",
