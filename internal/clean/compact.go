@@ -78,7 +78,9 @@ func compactItems(items []packet.Item, speakers []string, o CompactOptions) ([]p
 	ids = append(ids, speakers[len(speakers)-o.Tail:]...)
 	before, _ := json.Marshal(items)
 	after, _ := json.Marshal(out)
-	if len(after) >= len(before) {
+	// Reserve more than the encoded truncated flag (17 bytes). Retained
+	// speaker aliases can only stay the same size or shrink after selection.
+	if len(after)+32 >= len(before) {
 		return items, speakers, 0
 	}
 	return out, ids, len(middle)
