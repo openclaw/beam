@@ -92,6 +92,11 @@ beam bundle inspect task.beam.zip
 beam bundle preview task.beam.zip --out task.html
 ```
 
+For metered connections or airplane Wi-Fi, create a smaller ZIP with
+`--compression fast` (lower CPU cost) or `--compression best` (smaller text output).
+Use `--compression store`, the default, for older Beam readers. See
+[low-data transfers](docs/low-data.md) for compatibility, size reports and benchmarks.
+
 Open `task.html` to see the conversation and its media offline. Send the ZIP to preserve the original files and exact `packet.beam.json`. For a Gateway advertising `publishScreenshot`, create a bundle containing just the reviewed v2 packet and the PNG. The share command prints a link for people who have access to the snapshot.
 
 ```sh
