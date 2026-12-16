@@ -114,7 +114,7 @@ func TestNeverReplayInaccessibleSend(t *testing.T) {
 		resource := fmt.Sprintf("gen-%d", i)
 		input := Instruction{RequestID: fmt.Sprintf("ad6d7344-063d-497c-8811-24565406555%d", i), Text: "go"}
 		b, _ := json.Marshal(input)
-		if _, err := st.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "send", Resource: resource, ID: input.RequestID, Body: []byte(packet.Digest(b)), Created: time.Now().Add(-age)}); err != nil {
+		if _, _, err := st.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "send", Resource: resource, ID: input.RequestID, Body: []byte(packet.Digest(b)), Created: time.Now().Add(-age)}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := c.Continue(ctx, v2Path+"/publications/"+resource, input); err == nil || !strings.Contains(err.Error(), "needs_reconciliation") {
@@ -185,7 +185,7 @@ func TestRecoveredHistoricalSendKeepsOriginalFingerprint(t *testing.T) {
 	ctx := context.Background()
 	in := Instruction{RequestID: original, Text: "review"}
 	data, _ := json.Marshal(in)
-	p, err := j.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "send", Resource: publication, ID: original, Body: []byte(packet.Digest(data)), Created: time.Now()})
+	p, _, err := j.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "send", Resource: publication, ID: original, Body: []byte(packet.Digest(data)), Created: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
