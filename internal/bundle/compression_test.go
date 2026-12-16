@@ -115,7 +115,7 @@ func TestAdaptiveCompression(t *testing.T) {
 			if len(blob) >= len(stored)-len(data)/2 {
 				t.Fatal("text compression did not save bytes")
 			}
-			if got.PacketDigest != m.PacketDigest || got.Assets[0] != m.Assets[0] {
+			if got.Manifest.PacketDigest != m.Manifest.PacketDigest || got.Manifest.Assets[0] != m.Manifest.Assets[0] {
 				t.Fatal("manifest changed")
 			}
 			b, err := Read(blob)
