@@ -10,14 +10,16 @@ import (
 // entryWriter reuses one compressor and scratch buffer within a single bundle.
 // It never shares compression history across bundles or entries.
 type entryWriter struct {
-	zip        *zip.Writer
-	scratch    bytes.Buffer
-	compressor *flate.Writer
-	level      int
+	zip                           *zip.Writer
+	scratch                       bytes.Buffer
+	compressor                    *flate.Writer
+	level                         int
+	contentBytes, compressedBytes int64
 }
 
 // add keeps the stored representation unless DEFLATE actually saves bytes.
 func (e *entryWriter) add(name string, data []byte, compression string) error {
+	e.contentBytes += int64(len(data))
 	if compression != "store" {
 		level := flate.BestSpeed
 		if compression == "best" {
@@ -45,6 +47,7 @@ func (e *entryWriter) add(name string, data []byte, compression string) error {
 			if err != nil {
 				return err
 			}
+			e.compressedBytes += int64(e.scratch.Len())
 			_, err = entry.Write(e.scratch.Bytes())
 			return err
 		}
@@ -53,6 +56,7 @@ func (e *entryWriter) add(name string, data []byte, compression string) error {
 	if err != nil {
 		return err
 	}
+	e.compressedBytes += int64(len(data))
 	_, err = entry.Write(data)
 	return err
 }

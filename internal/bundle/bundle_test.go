@@ -36,7 +36,7 @@ func TestBundleRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.PacketDigest != packet.Digest(raw) || m.Assets[0].MediaType != "image/webp" || m.Assets[1].Path != "assets/02.pdf" || !slices.Equal(b.Manifest.Assets, m.Assets) || !bytes.Equal(b.files[1], data) {
+	if m.Manifest.PacketDigest != packet.Digest(raw) || m.Manifest.Assets[0].MediaType != "image/webp" || m.Manifest.Assets[1].Path != "assets/02.pdf" || !slices.Equal(b.Manifest.Assets, m.Manifest.Assets) || !bytes.Equal(b.files[1], data) {
 		t.Fatal("wrong bundle inventory")
 	}
 	z, err := zip.NewReader(bytes.NewReader(blob), int64(len(blob)))
