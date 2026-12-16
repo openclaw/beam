@@ -46,7 +46,7 @@ func (b *Bundle) Preview() ([]byte, error) {
 	page := struct {
 		Packet packet.Packet
 		Assets []attachment
-	}{Packet: b.Packet}
+	}{Packet: b.Reviewed.Packet}
 	for i, a := range b.Manifest.Assets {
 		src := "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(b.files[i])
 		page.Assets = append(page.Assets, attachment{a, template.URL(src), strings.TrimPrefix(a.Path, "assets/")})

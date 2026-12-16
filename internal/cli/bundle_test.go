@@ -55,7 +55,7 @@ func TestBundleStripPNGMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 		assets := b.Manifest.Assets
-		if !bytes.Equal(b.PacketBytes, raw) || len(assets) != 2 || assets[0].Name != "selected.image" || assets[0].Digest != packet.Digest(expected) || assets[1].Digest != packet.Digest([]byte("exact notes")) {
+		if !bytes.Equal(b.Reviewed.Raw, raw) || len(assets) != 2 || assets[0].Name != "selected.image" || assets[0].Digest != packet.Digest(expected) || assets[1].Digest != packet.Digest([]byte("exact notes")) {
 			t.Fatal("wrong reviewed bundle contents")
 		}
 		page := runBundleCLI(t, string(z), "bundle", "preview", "-", "--out", "-")
@@ -178,7 +178,7 @@ func TestBundleCompressionCLI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(b.PacketBytes, raw) {
+		if !bytes.Equal(b.Reviewed.Raw, raw) {
 			t.Fatal("packet changed")
 		}
 		if mode == "store" && !bytes.Equal(stored, blob) {

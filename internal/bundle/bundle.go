@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/openclaw/beam/internal/adapters/file"
 	"github.com/openclaw/beam/internal/packet"
 )
 
@@ -64,9 +63,8 @@ func storageStats(archive int, content, compressed int64) StorageStats {
 
 type Bundle struct {
 	ArchiveInfo
-	Packet      packet.Packet
-	PacketBytes []byte
-	files       [][]byte
+	Reviewed packet.Reviewed
+	files    [][]byte
 }
 
 var extensions = map[string]string{
@@ -137,7 +135,7 @@ func Create(raw []byte, opts CreateOptions) ([]byte, ArchiveInfo, error) {
 	if opts.Compression != "" && opts.Compression != "store" && opts.Compression != "fast" && opts.Compression != "best" {
 		return nil, info, errors.New("compression must be store, fast, or best")
 	}
-	if _, err := file.ReadPacket(raw); err != nil {
+	if _, err := packet.ReadReviewed(raw); err != nil {
 		return nil, info, err
 	}
 	if len(opts.Paths) < 1 || len(opts.Paths) > MaxAssets {
@@ -273,8 +271,7 @@ func Read(blob []byte) (*Bundle, error) {
 	if packet.Digest(raw) != b.Manifest.PacketDigest {
 		return nil, errors.New("bundled packet digest mismatch")
 	}
-	b.PacketBytes = raw
-	b.Packet, err = file.ReadPacket(raw)
+	b.Reviewed, err = packet.ReadReviewed(raw)
 	if err != nil {
 		return nil, err
 	}

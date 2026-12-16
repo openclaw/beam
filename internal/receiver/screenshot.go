@@ -40,8 +40,8 @@ func (c *Client) shareBundle(ctx context.Context, archive []byte, selectedID str
 	if err != nil {
 		return Publication{}, err
 	}
-	p, err := packet.Parse(b.PacketBytes)
-	if err != nil {
+	p := b.Reviewed.Packet
+	if b.Reviewed.WireVersion != p.Version {
 		return Publication{}, failure("review_v2_packet_first", "never")
 	}
 	if selectedID != "" && selectedID != p.BeamID {
@@ -69,18 +69,18 @@ func (c *Client) shareBundle(ctx context.Context, archive []byte, selectedID str
 	if err := require(caps, "publish"); err != nil {
 		return Publication{}, err
 	}
-	if !slices.Contains(caps.PacketVersions, p.Version) {
+	if !slices.Contains(caps.PacketVersions, b.Reviewed.WireVersion) {
 		return Publication{}, failure("unsupported_packet_version", "never")
 	}
 	if !slices.Contains(caps.Operations, capability) || caps.MaxScreenshotBytes <= 0 ||
 		(doc.Data != nil && (caps.MaxDocumentBytes <= 0 || caps.MaxAttachmentBytes <= 0)) {
 		return Publication{}, failure(unsupported, "never")
 	}
-	if len(image.Data) > caps.MaxScreenshotBytes || len(b.PacketBytes) > caps.MaxBodyBytes ||
+	if len(image.Data) > caps.MaxScreenshotBytes || len(b.Reviewed.Raw) > caps.MaxBodyBytes ||
 		(doc.Data != nil && (len(doc.Data) > caps.MaxDocumentBytes || len(image.Data)+len(doc.Data) > caps.MaxAttachmentBytes)) {
 		return Publication{}, failure("too_large", "never")
 	}
-	upload := screenshotUpload{Packet: string(b.PacketBytes), Name: image.Name, PNG: image.Data}
+	upload := screenshotUpload{Packet: string(b.Reviewed.Raw), Name: image.Name, PNG: image.Data}
 	media := presentation{contentType: screenshotContentType, digest: namedDigest(image)}
 	if doc.Data != nil {
 		upload.Document = &documentUpload{Name: doc.Name, PDF: doc.Data}

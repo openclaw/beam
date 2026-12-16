@@ -34,11 +34,11 @@ func testAdapter(ctx context.Context, dst adapter.Adapter, o options, in io.Read
 	}
 	var fixture packet.Packet
 	if name != "" {
-		var err error
-		fixture, _, err = inputPacket(name, in)
+		reviewed, err := inputPacket(name, in)
 		if err != nil {
 			return nil, err
 		}
+		fixture = reviewed.Packet
 	}
 	c, err := caps(ctx, dst)
 	if err != nil {

@@ -4,7 +4,6 @@ package traceexport
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/openclaw/beam/internal/packet"
@@ -55,17 +54,9 @@ const notice = "Beam visible-conversation snapshot, not a full execution trace. 
 // Marshal writes Hugging Face's Session Trace Simple Format (STS). It preserves
 // reviewed text without another cleaning or compaction pass. The exact input
 // digest distinguishes snapshots and derived views of the same source.
-func Marshal(data []byte) ([]byte, error) {
-	p, err := packet.Parse(data)
-	version := p.Version
-	if err != nil {
-		p, err = packet.ImportV1(data)
-		version = 1
-	}
-	if err != nil {
-		return nil, fmt.Errorf("trace export requires a valid Beam packet: %w", err)
-	}
-	digest := packet.Digest(data)
+func Marshal(reviewed packet.Reviewed) ([]byte, error) {
+	p := reviewed.Packet
+	digest := packet.Digest(reviewed.Raw)
 	s := session{
 		Type: "session", Harness: "beam",
 		ID:   "beam-" + p.BeamID + "-" + strings.TrimPrefix(digest, "sha256:"),
@@ -73,7 +64,7 @@ func Marshal(data []byte) ([]byte, error) {
 		Beam: metadata{
 			SchemaVersion: 1, Representation: "visible-conversation", FullTrace: false,
 			Source: p.Source, SourceID: p.BeamID, SourceDigest: digest,
-			PacketVersion: version, UpdatedAt: p.UpdatedAt,
+			PacketVersion: reviewed.WireVersion, UpdatedAt: p.UpdatedAt,
 			Completed: p.Completed, Truncated: p.Truncated,
 			SourceModel: p.SourceModel, Goal: p.Goal,
 		},

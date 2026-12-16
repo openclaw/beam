@@ -25,6 +25,16 @@ func TestRepackPreservesReviewedBytesAndIdentity(t *testing.T) {
 	}
 }
 
+func TestRepackLegacySelection(t *testing.T) {
+	raw := `{"version":1,"beamId":"0123456789abcdef0123456789abcdef","source":"claude","title":"repair","updatedAt":"2025-12-01T12:00:00Z","completed":false,"hookEvent":"stop","handoffId":"0123456789abcdef0123456789abcdef","items":[{"type":"userMessage","text":" hello "}]}`
+	code, wire, diag := invoke(t, App{}, raw, "pack", "--from", "file", "--session", "-")
+	// Strict current parsing also checks that the v1 transport fields were dropped.
+	p, err := packet.Parse(wire)
+	if code != 0 || err != nil || p.Version != 2 || p.BeamID != "0123456789abcdef0123456789abcdef" || len(p.Items) != 1 || p.Items[0].Text != "hello" {
+		t.Fatalf("repack: exit=%d packet=%s error=%v stderr=%s", code, wire, err, diag)
+	}
+}
+
 func TestGoalRepackAndReview(t *testing.T) {
 	raw := `{"version":3,"beamId":"0123456789abcdef0123456789abcdef","source":"codex","title":"repair","updatedAt":"2025-12-01T12:00:00Z","completed":false,"goal":{"objective":"repair the importer","status":"active","tokensUsed":40,"tokenBudget":100},"items":[{"type":"userMessage","text":"hello"}]}`
 	code, out, diag := invoke(t, App{}, raw, "pack", "--from", "file", "--session", "-")
