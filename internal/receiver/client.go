@@ -67,6 +67,10 @@ func (e *Error) Error() string {
 	switch e.Code {
 	case "unsupported_packet_version":
 		return "This receiver does not support this packet version. Choose a compatible receiver (v3 for saved goals) or transfer the reviewed file directly."
+	case "attachments_unsupported":
+		return "This receiver cannot publish the PNG and PDF together. Send the reviewed ZIP or choose a receiver with attachment support."
+	case "unsupported_bundle_selection":
+		return "Gateway sharing requires one PNG and optionally one PDF. Send the reviewed ZIP to deliver this selection."
 	case "screenshot_unsupported":
 		return "This receiver cannot publish screenshots. Send the reviewed ZIP separately or choose a receiver with screenshot support."
 	}

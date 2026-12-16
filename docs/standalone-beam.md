@@ -89,7 +89,7 @@ The public page needs the install command, two-harness walkthrough, synthetic cl
 
 ## Portable asset bundles
 
-A `.beam.zip` travels as an ordinary file. Use a single-disk ZIP32 archive without an archive comment. Store all members uncompressed. The central directory limit is 16 KiB. At the archive root, `packet.beam.json` holds the exact reviewed v1, v2, or v3 packet and `manifest.json` follows the [v1 bundle schema](../schema/bundle-v1.schema.json). The packet retains its original SHA-256. The bundle digest covers the complete ZIP, including the manifest and all attachments.
+A `.beam.zip` travels as an ordinary file. Use a single-disk ZIP32 archive without an archive comment. Use stored or deflated members. The central directory limit is 16 KiB. At the archive root, `packet.beam.json` holds the exact reviewed v1, v2, or v3 packet and `manifest.json` follows the [v1 bundle schema](../schema/bundle-v1.schema.json). The packet retains its original SHA-256. The bundle digest covers the complete ZIP, including the manifest and all attachments.
 
 Each attachment has a display filename, media type, byte count, SHA-256 and a generated path such as `assets/01.png`. Number paths in manifest order, starting at 01. Use only the listed regular files. A bundle contains 1–16 attachments, up to 16 MiB each and 32 MiB combined. The manifest limit is 16 KiB. The full archive limit is 32 MiB plus 128 KiB. The existing packet limit is 56 KiB.
 
@@ -99,9 +99,28 @@ For static PNGs, `beam bundle create PACKET --attach image.png --strip-png-metad
 
 The cleaned PNG drops EXIF (including embedded location), text, timestamps, color profiles, and trailing data. Removing a color profile or orientation tag can change how the image looks. Preview the final bundle and review any sensitive details in the pixels and filename. The option applies by detected file type. Other files keep their original bytes. Animated PNGs require a separate static export. The cleaning limit is 32,768 pixels per side and 16,777,216 total pixels. The input file and encoded result must each fit the per-file byte limit.
 
-`beam bundle inspect FILE --json` checks the member names, hashes, lengths, types and packet schema before returning the manifest and bundle digest. To compare against a digest supplied by the sender, add `--expect-digest sha256:…`. `beam bundle preview FILE --out preview.html` creates an offline HTML page with inline images, playback controls and downloadable documents. Any ZIP tool can extract the packet and original attachments. A v2 Gateway advertising `publishScreenshot` and `maxScreenshotBytes` accepts `beam share task.beam.zip --to ENDPOINT` for a v2 packet and one PNG within its limits. The CLI stops before publication on an unsupported receiver. To share the conversation with a text-only Gateway, extract `packet.beam.json` and follow the regular packet-sharing workflow.
+`beam bundle inspect FILE --json` checks the member names, hashes, lengths, types and packet schema before returning the manifest and bundle digest. To compare against a digest supplied by the sender, add `--expect-digest sha256:…`. `beam bundle preview FILE --out preview.html` creates an offline HTML page with inline images, playback controls and downloadable documents. Any ZIP tool can extract the packet and original attachments.
 
-For a screenshot, the normal conditional snapshot PUT uses `application/vnd.openclaw.beam.screenshot+json` and a JSON object with three strings: `packet` (exact reviewed v2 JSON text), `name` (display filename), and `png` (standard padded base64). The receipt and head retain the packet digest. Their additional `presentationDigest` is SHA-256 of the UTF-8 filename, one zero byte, and the PNG bytes, expressed as `sha256:<hex>`. A changed image or filename changes the revision. Sharing the text packet by itself removes the previous screenshot, even when the packet bytes match. Handing off that same packet releases the existing publication with its preview. A read of `{apiUrl}/image` uses the same current reader permissions as the snapshot. OpenClaw's first implementation accepts one PNG up to 512 KiB and 16,777,216 pixels.
+### Gateway sharing
+
+`beam share task.beam.zip --to ENDPOINT` publishes a reviewed packet with exactly one PNG and optionally one PDF. The sender verifies every member, the packet version, and the limits advertised by the authenticated receiver before making one conditional snapshot PUT. Either attachment order produces the same request. Other selections can travel as the reviewed ZIP.
+
+| Selection | Required operations | Required positive limits | PUT media type |
+| --- | --- | --- | --- |
+| PNG | `publish`, `publishScreenshot` | `maxBodyBytes`, `maxScreenshotBytes` | `application/vnd.openclaw.beam.screenshot+json` |
+| PNG and PDF | `publish`, `publishAttachments` | `maxBodyBytes`, `maxScreenshotBytes`, `maxDocumentBytes`, `maxAttachmentBytes` | `application/vnd.openclaw.beam.attachments+json` |
+
+`maxBodyBytes` applies to the reviewed packet. The other limits measure decoded file bytes. `maxAttachmentBytes` caps the sum of the PNG and PDF. OpenClaw accepts 512 KiB per file, 704 KiB combined, and at most 16,777,216 PNG pixels.
+
+The screenshot envelope has three strings. `packet` holds the exact reviewed JSON text, `name` holds the reviewed PNG filename, and `png` carries standard padded base64. For a pair, add `document` with the reviewed PDF filename and standard padded base64 bytes.
+
+```json
+{"packet":"…","name":"diagram.png","png":"…","document":{"name":"brief.pdf","pdf":"…"}}
+```
+
+The head and receipt keep the packet digest. Compute each file identity as SHA-256 of its UTF-8 display filename, a zero byte, and its exact reviewed bytes, formatted as `sha256:<lowercase hex>`. A PNG-only `presentationDigest` equals the image identity. For a pair, hash the UTF-8 string `beam-attachments-v1`, a zero byte, the complete image identity, a zero byte, and the complete document identity in that order. Format this digest the same way. A change to a filename or file changes the revision.
+
+Readers get the PNG at `{apiUrl}/image` and download the PDF at `{apiUrl}/attachments/{documentDigest}`. Every request checks current publication access, including requests using a previously saved download link. The authenticated download survives receiver restart. Sharing the packet alone removes both files. Handing off the matching packet releases the existing publication with its attachments. If a publish receipt is lost, repeat the share with the same endpoint and local state to replay its journaled request.
 
 ## Portable data and cleaning
 
@@ -266,11 +285,13 @@ A remote receiver is optional. The client negotiates the v2 operations available
 
 | Method and relative path                                  | Request and receipt                                                                                                                                                                                                                                                                          |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v2/beam/capabilities`                           | Authenticated, read-only. Return `{protocol:2,packetVersions,operations,maxBodyBytes,sendReceiptRetentionSeconds}`. This advertises support for the current caller. Release still requires authorization on the selected publication.                                                        |
+| `GET /api/v2/beam/capabilities`                           | Authenticated, read-only. Return `{protocol:2,packetVersions,operations,maxBodyBytes,sendReceiptRetentionSeconds}`. Media operations also advertise their limits (see Gateway sharing). Release still requires authorization on the selected publication.                                                        |
 | `GET /api/v2/beam/snapshots/{beamId}/head` | Return the authorized revision, digest, state and release permission. Return an opaque publication ID and machine link for a known generation, or a conditional snapshot link for a legacy row without one. Inaccessible and absent resources return the same public lookup result. |
 | `GET /api/v2/beam/snapshots/{beamId}/snapshot` | Read a legacy unbound row under the same caller’s authorization. Require `If-Match` with the head revision. A stale or missing precondition returns 412. |
-| `PUT /api/v2/beam/snapshots/{beamId}`                     | Body is the exact reviewed packet. URL and body IDs must match. Use `If-None-Match: *` for creation or `If-Match` with the head revision for replacement. Return `{beamId,publicationId,revision,digest,disposition,url,apiUrl,canRelease}`. `disposition` is `applied` or `unchanged`.      |
+| `PUT /api/v2/beam/snapshots/{beamId}`                     | Send the exact packet or a negotiated Gateway sharing envelope. URL and packet IDs must match. Use `If-None-Match: *` for creation or `If-Match` with the head revision for replacement. Return `{beamId,publicationId,revision,digest,disposition,url,apiUrl,canRelease}`. `disposition` is `applied` or `unchanged`.      |
 | `GET /api/v2/beam/publications/{id}/snapshot`             | Read the retained, authorized packet. Return revision and digest with the representation. Return a distinct expired result to an authorized caller once only the binding remains.                                                                                                            |
+| `GET /api/v2/beam/publications/{id}/image` | Read the retained PNG with current publication access. |
+| `GET /api/v2/beam/publications/{id}/attachments/{documentDigest}` | Download the current PDF with current publication access. The identity binds the reviewed filename and bytes. |
 | `POST /api/v2/beam/publications/{id}/release`             | Send `If-Match` and `{digest}`. Recheck the original verified publisher and exact generation. Return `{publicationId,revision,state:"released",url}`.                                                                                                                                        |
 | `GET /api/v2/beam/publications/{id}/destination`          | Read-only resolution. Return `released_unbound`, `creating`, `ready` with an opaque destination reference, or `needs_reconciliation`, subject to destination access.                                                                                                                         |
 | `GET /api/v2/beam/publications/{id}/requests/{requestId}` | Read this caller's recorded send outcome. Return `pending`, `accepted`, `completed`, or `needs_reconciliation`. An expired or unknown receipt cannot prove a send failed.                                                                                                                    |

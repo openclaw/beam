@@ -47,9 +47,9 @@ report the same sizes for the same ZIP.
 ## Transfer scope
 
 These modes reduce **ZIP file transfers**. They do not enable HTTP request
-compression. In particular, `beam share` currently extracts a reviewed single
-PNG bundle and sends the packet and image in a JSON request. ZIP compression
-does not reduce that JSON upload. Sending compressed HTTP bodies requires an
+compression. `beam share` extracts the reviewed packet, PNG, and optional PDF
+from the bundle and sends them in one JSON request. The negotiated limits
+apply to the decoded file bytes. Sending compressed HTTP bodies requires an
 explicit receiver contract; Beam does not assume that an existing Gateway
 supports it or replay a rejected publication using a different encoding.
 

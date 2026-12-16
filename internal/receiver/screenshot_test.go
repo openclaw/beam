@@ -15,7 +15,12 @@ import (
 	"github.com/openclaw/beam/internal/packet"
 )
 
-func TestShareReviewedScreenshot(t *testing.T) {
+func TestShareReviewedPresentation(t *testing.T) {
+	t.Run("PNG", func(t *testing.T) { testSharePresentation(t, false) })
+	t.Run("PNG and PDF", func(t *testing.T) { testSharePresentation(t, true) })
+}
+
+func testSharePresentation(t *testing.T, withPDF bool) {
 	dir := t.TempDir()
 	raw := append(fixture(t), '\n')
 	var pngBytes bytes.Buffer
@@ -26,7 +31,22 @@ func TestShareReviewedScreenshot(t *testing.T) {
 	if err := os.WriteFile(file, append(bytes.Clone(pngBytes.Bytes()), []byte("private trailer")...), 0600); err != nil {
 		t.Fatal(err)
 	}
-	archive, _, err := bundle.Create(raw, bundle.CreateOptions{Paths: []string{file}, StripPNGMetadata: true})
+	opts := bundle.CreateOptions{Paths: []string{file}, StripPNGMetadata: true}
+	doc := []byte("%PDF-1.7\n% reviewed café\n%%EOF\n")
+	docName := "résumé.pdf"
+	wantContentType, operation := screenshotContentType, "publishScreenshot"
+	wantDigest := packet.Digest(append([]byte("review.png\x00"), pngBytes.Bytes()...))
+	if withPDF {
+		docPath := filepath.Join(dir, docName)
+		if err := os.WriteFile(docPath, doc, 0600); err != nil {
+			t.Fatal(err)
+		}
+		opts.Paths = append([]string{docPath}, file)
+		wantContentType, operation = attachmentsContentType, "publishAttachments"
+		docDigest := packet.Digest(append([]byte(docName+"\x00"), doc...))
+		wantDigest = packet.Digest([]byte("beam-attachments-v1\x00" + wantDigest + "\x00" + docDigest))
+	}
+	archive, _, err := bundle.Create(raw, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,9 +60,9 @@ func TestShareReviewedScreenshot(t *testing.T) {
 		case v2Path + "/capabilities":
 			ops := []string{"publish"}
 			if supported {
-				ops = append(ops, "publishScreenshot")
+				ops = append(ops, operation)
 			}
-			json.NewEncoder(w).Encode(Capabilities{Protocol: 2, PacketVersions: []int{2}, MaxBodyBytes: packet.MaxBytes, MaxScreenshotBytes: 512 << 10, Operations: ops})
+			json.NewEncoder(w).Encode(Capabilities{Protocol: 2, PacketVersions: []int{2}, MaxBodyBytes: packet.MaxBytes, MaxScreenshotBytes: pngBytes.Len(), MaxDocumentBytes: len(doc), MaxAttachmentBytes: pngBytes.Len() + len(doc), Operations: ops})
 		case v2Path + "/snapshots/" + fixtureID + "/head":
 			if head == nil {
 				w.WriteHeader(404)
@@ -50,7 +70,7 @@ func TestShareReviewedScreenshot(t *testing.T) {
 			}
 			json.NewEncoder(w).Encode(head)
 		case v2Path + "/snapshots/" + fixtureID:
-			if r.Header.Get("Content-Type") != screenshotContentType {
+			if r.Header.Get("Content-Type") != wantContentType {
 				if head == nil || r.Header.Get("If-Match") != head.Revision {
 					t.Error("text-only replacement needs the current revision")
 				}
@@ -61,22 +81,33 @@ func TestShareReviewedScreenshot(t *testing.T) {
 				return
 			}
 			writes++
-			if r.Method != "PUT" || r.Header.Get("Content-Type") != screenshotContentType || r.Header.Get("If-None-Match") != "*" {
+			if r.Method != "PUT" || r.Header.Get("Content-Type") != wantContentType || r.Header.Get("If-None-Match") != "*" {
 				t.Errorf("unexpected rich PUT")
 			}
 			var envelope struct {
 				Packet, Name string
 				PNG          []byte
+				Document     *struct {
+					Name string
+					PDF  []byte
+				}
 			}
 			if err := json.NewDecoder(r.Body).Decode(&envelope); err != nil || envelope.Packet != string(raw) || envelope.Name != "review.png" || !bytes.Equal(envelope.PNG, pngBytes.Bytes()) {
 				t.Errorf("changed screenshot or packet")
+			}
+			if withPDF {
+				if envelope.Document == nil || envelope.Document.Name != docName || !bytes.Equal(envelope.Document.PDF, doc) {
+					t.Error("changed or missing reviewed PDF")
+				}
+			} else if envelope.Document != nil {
+				t.Error("single PNG envelope unexpectedly contains a document")
 			}
 			key := r.Header.Get("Idempotency-Key")
 			if recordedKey != "" && recordedKey != key {
 				t.Error("replay changed request id")
 			}
 			recordedKey = key
-			head = &Publication{BeamID: fixtureID, PublicationID: "one", Revision: `"1"`, State: "writable", Digest: packet.Digest(raw), PresentationDigest: packet.Digest(append([]byte("review.png\x00"), pngBytes.Bytes()...)), Disposition: "applied", URL: "/beam/review", APIURL: v2Path + "/publications/one"}
+			head = &Publication{BeamID: fixtureID, PublicationID: "one", Revision: `"1"`, State: "writable", Digest: packet.Digest(raw), PresentationDigest: wantDigest, Disposition: "applied", URL: "/beam/review", APIURL: v2Path + "/publications/one"}
 			if loseReply {
 				loseReply = false
 				w.Header().Set("Content-Length", "100")
@@ -101,6 +132,13 @@ func TestShareReviewedScreenshot(t *testing.T) {
 	if code, _ := run(); code == 0 {
 		t.Fatal("lost acknowledgement reported success")
 	}
+	if withPDF {
+		opts.Paths[0], opts.Paths[1] = opts.Paths[1], opts.Paths[0]
+		archive, _, err = bundle.Create(raw, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if code, err := run(); err != nil || code != 0 || writes != 2 {
 		t.Fatalf("retry: %d %v writes=%d", code, err, writes)
 	}
@@ -117,12 +155,75 @@ func TestShareReviewedScreenshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	retained, err := client.sharePacket(t.Context(), caps, raw, true)
-	if err != nil || retained.PresentationDigest == "" || removals != 0 {
+	if err != nil || retained.PresentationDigest != wantDigest || removals != 0 {
 		t.Fatal("handoff changed the existing preview", err)
 	}
 	result, err := client.Share(t.Context(), raw)
 	if err != nil || result.PresentationDigest != "" || removals != 1 {
 		t.Fatal("text-only share did not remove the screenshot", err)
 	}
+}
 
+func TestShareBundleRejectsIncompleteSelection(t *testing.T) {
+	raw := fixture(t)
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	doc := []byte("%PDF-1.7\nreviewed\n%%EOF")
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{"image.png": picture.Bytes(), "brief.pdf": doc, "notes.txt": []byte("notes")} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pair := []string{"image.png", "brief.pdf"}
+	for _, tc := range []struct {
+		name   string
+		files  []string
+		change func(*Capabilities)
+		code   string
+	}{
+		{"missing PNG", []string{"brief.pdf"}, nil, "unsupported_bundle_selection"},
+		{"extra file", append(pair, "notes.txt"), nil, "unsupported_bundle_selection"},
+		{"duplicate PNG", []string{"image.png", "image.png"}, nil, "unsupported_bundle_selection"},
+		{"duplicate PDF", append(pair, "brief.pdf"), nil, "unsupported_bundle_selection"},
+		{"text alongside PNG", []string{"image.png", "notes.txt"}, nil, "unsupported_bundle_selection"},
+		{"screenshot-only receiver", pair, func(c *Capabilities) { c.Operations = []string{"publish", "publishScreenshot"} }, "attachments_unsupported"},
+		{"missing image limit", pair, func(c *Capabilities) { c.MaxScreenshotBytes = 0 }, "attachments_unsupported"},
+		{"missing document limit", pair, func(c *Capabilities) { c.MaxDocumentBytes = 0 }, "attachments_unsupported"},
+		{"missing combined limit", pair, func(c *Capabilities) { c.MaxAttachmentBytes = 0 }, "attachments_unsupported"},
+		{"packet too large", pair, func(c *Capabilities) { c.MaxBodyBytes-- }, "too_large"},
+		{"image too large", pair, func(c *Capabilities) { c.MaxScreenshotBytes-- }, "too_large"},
+		{"document too large", pair, func(c *Capabilities) { c.MaxDocumentBytes-- }, "too_large"},
+		{"pair too large", pair, func(c *Capabilities) { c.MaxAttachmentBytes-- }, "too_large"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var files []string
+			for _, name := range tc.files {
+				files = append(files, filepath.Join(dir, name))
+			}
+			archive, _, err := bundle.Create(raw, bundle.CreateOptions{Paths: files})
+			if err != nil {
+				t.Fatal(err)
+			}
+			caps := Capabilities{Protocol: 2, PacketVersions: []int{2}, Operations: []string{"publish", "publishAttachments"}, MaxBodyBytes: len(raw), MaxScreenshotBytes: picture.Len(), MaxDocumentBytes: len(doc), MaxAttachmentBytes: picture.Len() + len(doc)}
+			if tc.change != nil {
+				tc.change(&caps)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.change == nil || r.Method != "GET" || r.URL.Path != v2Path+"/capabilities" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				json.NewEncoder(w).Encode(caps)
+			}))
+			defer srv.Close()
+			var out bytes.Buffer
+			code, err := Run(t.Context(), "share", []string{"-", "--to", srv.URL, "--state", filepath.Join(dir, "unused.sqlite"), "--json"}, bytes.NewReader(archive), &out, &out)
+			var result struct{ Error struct{ Code string } }
+			if err != nil || code == 0 || json.Unmarshal(out.Bytes(), &result) != nil || result.Error.Code != tc.code {
+				t.Fatalf("expected %s, got exit %d, error %v, output %s", tc.code, code, err, out.Bytes())
+			}
+		})
+	}
 }
