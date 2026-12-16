@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -205,12 +204,12 @@ func (a Adapter) send(ctx context.Context, r adapter.Request) (adapter.SendResul
 	}
 	// Bind and dispatch under a single persistent first-writer claim. ACPX
 	// allocates its own request id, so a lost acknowledgement cannot be replayed.
-	intent := journal.Pending{Endpoint: endpoint, Kind: "acpx-prompt", Resource: r.Handle, ID: r.RequestID, Condition: rand.Text(), Body: []byte(digest), Created: time.Now()}
-	winner, err := j.Begin(ctx, intent)
+	intent := journal.Pending{Endpoint: endpoint, Kind: "acpx-prompt", Resource: r.Handle, ID: r.RequestID, Body: []byte(digest), Created: time.Now()}
+	_, inserted, err := j.Begin(ctx, intent)
 	if err != nil {
 		return result, err
 	}
-	if winner.Condition != intent.Condition {
+	if !inserted {
 		return result, uncertain()
 	}
 	if ok, err := sent(); ok || err != nil {

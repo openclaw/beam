@@ -16,6 +16,7 @@ import (
 )
 
 var ErrConflict = errors.New("another operation owns this journal entry")
+var ErrSendConfirmed = errors.New("send already has a confirmed receipt")
 
 type Store struct{ db *sql.DB }
 
@@ -104,7 +105,8 @@ CREATE TABLE IF NOT EXISTS beam_transfers (
 CREATE TABLE IF NOT EXISTS beam_sent (
  endpoint TEXT NOT NULL, id TEXT NOT NULL, resource TEXT NOT NULL, digest TEXT NOT NULL,
  PRIMARY KEY(endpoint,id)
-);`
+);
+CREATE INDEX IF NOT EXISTS beam_sent_uuid ON beam_sent(endpoint,id COLLATE NOCASE,id);`
 
 type Pending struct {
 	Endpoint, Kind, Resource, ID, Condition string
@@ -116,7 +118,8 @@ func (s *Store) Pending(ctx context.Context, endpoint, kind, resource string) (P
 	return scanPending(s.db.QueryRowContext(ctx, selectPending, endpoint, kind, resource), Pending{Endpoint: endpoint, Kind: kind, Resource: resource})
 }
 
-const selectPending = `SELECT id,coalesce(first_publish_body,body),condition,created FROM beam_pending WHERE endpoint=? AND kind=? AND resource=?`
+const pendingFields = `id,coalesce(first_publish_body,body),condition,created`
+const selectPending = `SELECT ` + pendingFields + ` FROM beam_pending WHERE endpoint=? AND kind=? AND resource=?`
 
 func scanPending(row *sql.Row, p Pending) (Pending, bool, error) {
 	var timestamp int64
@@ -128,27 +131,44 @@ func scanPending(row *sql.Row, p Pending) (Pending, bool, error) {
 	return p, err == nil, err
 }
 
-// Begin persists the first request; concurrent callers receive the winner's exact body and precondition.
-func (s *Store) Begin(ctx context.Context, p Pending) (Pending, error) {
+// Begin returns the winning request and whether this caller inserted it. Identical
+// request IDs can belong to competing callers, so only the insert establishes ownership.
+func (s *Store) Begin(ctx context.Context, p Pending) (Pending, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Pending{}, err
+		return Pending{}, false, err
 	}
 	defer tx.Rollback()
+	if p.Kind == "send" {
+		// ConfirmSend moves an HTTP request from pending to sent atomically. A
+		// caller that missed the old pending row must not reserve the same UUID again.
+		var confirmed bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM beam_sent WHERE endpoint=? AND id=? COLLATE NOCASE)`, p.Endpoint, p.ID).Scan(&confirmed); err != nil {
+			return Pending{}, false, err
+		}
+		if confirmed {
+			return Pending{}, false, ErrSendConfirmed
+		}
+	}
 	body, firstPublishBody := p.Body, []byte(nil)
 	if p.Kind == "publish" {
 		// An older client sends only when the legacy body equals its selected packet.
 		// Keep that slot empty until a second PUT makes first-attempt rejection ambiguous.
 		body, firstPublishBody = []byte{}, p.Body
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO beam_pending(endpoint,kind,resource,id,body,condition,created,first_publish_body) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(endpoint,kind,resource) DO NOTHING`, p.Endpoint, p.Kind, p.Resource, p.ID, body, p.Condition, p.Created.Unix(), firstPublishBody); err != nil {
-		return Pending{}, err
+	saved, inserted, err := scanPending(tx.QueryRowContext(ctx, `INSERT INTO beam_pending(endpoint,kind,resource,id,body,condition,created,first_publish_body)
+		VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(endpoint,kind,resource) DO NOTHING RETURNING `+pendingFields,
+		p.Endpoint, p.Kind, p.Resource, p.ID, body, p.Condition, p.Created.Unix(), firstPublishBody), p)
+	if err == nil && !inserted {
+		saved, _, err = scanPending(tx.QueryRowContext(ctx, selectPending, p.Endpoint, p.Kind, p.Resource), p)
 	}
-	saved, _, err := scanPending(tx.QueryRowContext(ctx, selectPending, p.Endpoint, p.Kind, p.Resource), p)
 	if err != nil {
-		return Pending{}, err
+		return Pending{}, false, err
 	}
-	return saved, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return Pending{}, false, err
+	}
+	return saved, inserted, nil
 }
 
 func (s *Store) Clear(ctx context.Context, p Pending) error {
@@ -179,7 +199,7 @@ func (s *Store) Sent(ctx context.Context, endpoint, id string) (resource, digest
 // SentUUID returns the original spelling as well as the fingerprint. Older HTTP
 // clients included the supplied UUID case in their request bytes.
 func (s *Store) SentUUID(ctx context.Context, endpoint, id string) (original, resource, digest string, found bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT id,resource,digest FROM beam_sent WHERE endpoint=? AND id=? COLLATE NOCASE`, endpoint, id).Scan(&original, &resource, &digest)
+	err = s.db.QueryRowContext(ctx, `SELECT id,resource,digest FROM beam_sent WHERE endpoint=? AND id=? COLLATE NOCASE ORDER BY id LIMIT 1`, endpoint, id).Scan(&original, &resource, &digest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", "", false, nil
 	}

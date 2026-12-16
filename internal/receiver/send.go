@@ -3,6 +3,7 @@ package receiver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -37,8 +38,12 @@ func parseSendReceipt(raw []byte, id string) (SendReceipt, error) {
 	return r, nil
 }
 
-func (c *Client) sendStatus(ctx context.Context, publication, id string) (SendReceipt, error) {
+func (c *Client) knownSendStatus(ctx context.Context, publication, id string) (SendReceipt, error) {
 	r, err := c.request(ctx, "GET", v2Path+"/publications/"+publication+"/requests/"+id, nil, nil)
+	// A hidden or expired request is indistinguishable from a change of reader.
+	if asHTTP(err, 404) || asHTTP(err, 410) {
+		return SendReceipt{}, failure("needs_reconciliation", "after_reconcile")
+	}
 	if err != nil {
 		return SendReceipt{}, err
 	}
@@ -80,28 +85,30 @@ func (c *Client) Continue(ctx context.Context, link string, in Instruction) (Sen
 	if err != nil {
 		return SendReceipt{}, err
 	}
-	if in.RequestID != "" {
-		original, resource, digest, found, err := s.SentUUID(ctx, c.legacyEndpoint, in.RequestID)
-		if err != nil {
-			return SendReceipt{}, err
+	confirmed := func(id string) (SendReceipt, bool, error) {
+		original, resource, digest, found, err := s.SentUUID(ctx, c.legacyEndpoint, id)
+		if err != nil || !found {
+			return SendReceipt{}, false, err
 		}
-		if found {
-			wire := in
-			wire.RequestID = original
-			b, _ := json.Marshal(wire)
-			if resource != publication || digest != packet.Digest(b) {
-				return SendReceipt{}, failure("request_identity_conflict", "never")
-			}
-			receipt, err := c.sendStatus(ctx, publication, in.RequestID)
-			if asHTTP(err, 404) || asHTTP(err, 410) {
-				return SendReceipt{}, failure("needs_reconciliation", "after_reconcile")
-			}
-			return receipt, err
+		wire := in
+		wire.RequestID = original
+		b, _ := json.Marshal(wire)
+		if resource != publication || digest != packet.Digest(b) {
+			return SendReceipt{}, true, failure("request_identity_conflict", "never")
 		}
+		receipt, err := c.knownSendStatus(ctx, publication, id)
+		return receipt, true, err
 	}
 	p, found, err := s.Pending(ctx, c.legacyEndpoint, "send", publication)
 	if err != nil {
 		return SendReceipt{}, err
+	}
+	// Begin checks confirmed UUIDs inside its write transaction. When this
+	// caller cannot start a send, it can still look up its earlier receipt.
+	if in.RequestID != "" && (found || !canWrite || caps.SendReceiptRetentionSeconds <= 0) {
+		if receipt, sent, err := confirmed(in.RequestID); sent || err != nil {
+			return receipt, err
+		}
 	}
 	if !found {
 		if !canWrite {
@@ -123,11 +130,19 @@ func (c *Client) Continue(ctx context.Context, link string, in Instruction) (Sen
 		if err != nil {
 			return SendReceipt{}, err
 		}
-		p, err = s.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "send", Resource: publication, ID: id, Body: []byte(packet.Digest(data)), Created: time.Now()})
+		var inserted bool
+		p, inserted, err = s.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "send", Resource: publication, ID: id, Body: []byte(packet.Digest(data)), Created: time.Now()})
+		if errors.Is(err, journal.ErrSendConfirmed) {
+			receipt, found, err := confirmed(id)
+			if err == nil && !found {
+				return SendReceipt{}, journal.ErrConflict
+			}
+			return receipt, err
+		}
 		if err != nil {
 			return SendReceipt{}, err
 		}
-		found = p.ID != id
+		found = !inserted
 	}
 	// The original instruction can contain private text. Persist only its digest and
 	// reconstruct the same bytes from the caller's input for a retry.
@@ -148,16 +163,11 @@ func (c *Client) Continue(ctx context.Context, link string, in Instruction) (Sen
 		return receipt, nil
 	}
 	if found {
-		receipt, err := c.sendStatus(ctx, publication, p.ID)
-		if err == nil {
-			return finish(receipt)
+		receipt, err := c.knownSendStatus(ctx, publication, p.ID)
+		if err != nil {
+			return SendReceipt{}, err
 		}
-		// A hidden, expired or unrecorded request is indistinguishable from
-		// a changed principal. Never send anew on an ambiguous status lookup.
-		if asHTTP(err, 404) || asHTTP(err, 410) {
-			return SendReceipt{}, failure("needs_reconciliation", "after_reconcile")
-		}
-		return SendReceipt{}, err
+		return finish(receipt)
 	}
 	r, err := c.request(ctx, "POST", v2Path+"/publications/"+publication+"/continue", data, http.Header{"Idempotency-Key": {p.ID}})
 	if err != nil {

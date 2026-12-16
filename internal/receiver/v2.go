@@ -190,11 +190,12 @@ func (c *Client) publish(ctx context.Context, beamID string, data []byte, digest
 		if err != nil {
 			return Publication{}, err
 		}
-		pending, err = s.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "publish", Resource: beamID, ID: key, Body: data, Condition: condition, Created: time.Now()})
+		var inserted bool
+		pending, inserted, err = s.Begin(ctx, journal.Pending{Endpoint: c.legacyEndpoint, Kind: "publish", Resource: beamID, ID: key, Body: data, Condition: condition, Created: time.Now()})
 		if err != nil {
 			return Publication{}, err
 		}
-		found = pending.ID != key
+		found = !inserted
 	}
 	if !bytes.Equal(data, pending.Body) {
 		return Publication{}, failure("pending_publish_differs", "after_reconcile")

@@ -5,11 +5,54 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestIdenticalSendClaimsAcrossClients(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "handoffs.sqlite")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+
+	ctx := t.Context()
+	intent := Pending{Endpoint: "gateway", Kind: "send", Resource: "review", ID: "B15F91F6-B1CC-4BC1-9C81-8F023C70D0E6", Body: []byte("digest"), Created: time.Now()}
+	// Both clients saw an empty journal before either attempted the insert.
+	for _, client := range []*Store{first, second} {
+		if _, found, err := client.Pending(ctx, intent.Endpoint, intent.Kind, intent.Resource); err != nil || found {
+			t.Fatalf("initial pending = %v, error = %v", found, err)
+		}
+	}
+	winner, inserted, err := first.Begin(ctx, intent)
+	if err != nil || !inserted {
+		t.Fatalf("first insert = %v, error = %v", inserted, err)
+	}
+	saved, inserted, err := second.Begin(ctx, intent)
+	if err != nil || inserted || saved.ID != winner.ID || !bytes.Equal(saved.Body, winner.Body) {
+		t.Fatalf("second claim = %+v, inserted = %v, error = %v", saved, inserted, err)
+	}
+
+	if err := first.ConfirmSend(ctx, winner, string(winner.Body)); err != nil {
+		t.Fatal(err)
+	}
+	// A slow claimant may insert after confirmation has already removed the pending row.
+	intent.ID = strings.ToLower(intent.ID)
+	if _, inserted, err := second.Begin(ctx, intent); inserted || !errors.Is(err, ErrSendConfirmed) {
+		t.Fatalf("confirmed UUID insert = %v, error = %v", inserted, err)
+	}
+	if _, found, err := second.Pending(ctx, intent.Endpoint, intent.Kind, intent.Resource); err != nil || found {
+		t.Fatalf("left a pending row after confirmation: found = %v, error = %v", found, err)
+	}
+}
 
 func TestReplayedPublishFromEarlierJournal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "handoffs.sqlite")
@@ -50,7 +93,7 @@ func TestReplayedPublishFromEarlierJournal(t *testing.T) {
 	}
 	next := p
 	next.ID = "new"
-	if _, err := s.Begin(ctx, next); err != nil {
+	if _, _, err := s.Begin(ctx, next); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AllowPublishReplay(ctx, p); !errors.Is(err, ErrConflict) {
@@ -94,7 +137,7 @@ func TestRestartAndLegacyFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := Pending{Endpoint: "endpoint", Kind: "publish", Resource: "beam", ID: "first", Body: []byte("reviewed"), Condition: "*", Created: time.Now()}
-	if _, err := s.Begin(ctx, p); err != nil {
+	if _, _, err := s.Begin(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -107,7 +150,7 @@ func TestRestartAndLegacyFence(t *testing.T) {
 	defer s.Close()
 	p.ID = "second"
 	p.Body = []byte("changed")
-	saved, err := s.Begin(ctx, p)
+	saved, _, err := s.Begin(ctx, p)
 	if err != nil || saved.ID != "first" || string(saved.Body) != "reviewed" {
 		t.Fatalf("lost initial operation: %+v %v", saved, err)
 	}
