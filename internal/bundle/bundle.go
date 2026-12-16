@@ -52,9 +52,18 @@ type StorageStats struct {
 	SavedBytes      int64 `json:"savedBytes"`
 }
 
+// ArchiveInfo describes the finalized ZIP and its reviewed contents.
+type ArchiveInfo struct {
+	Manifest Manifest     `json:"manifest"`
+	Storage  StorageStats `json:"storage"`
+}
+
+func storageStats(archive int, content, compressed int64) StorageStats {
+	return StorageStats{ArchiveBytes: int64(archive), ContentBytes: content, CompressedBytes: compressed, SavedBytes: content - compressed}
+}
+
 type Bundle struct {
-	Storage     StorageStats
-	Manifest    Manifest
+	ArchiveInfo
 	Packet      packet.Packet
 	PacketBytes []byte
 	files       [][]byte
@@ -121,22 +130,23 @@ type CreateOptions struct {
 	Compression string
 }
 
-func Create(raw []byte, opts CreateOptions) ([]byte, Manifest, error) {
+func Create(raw []byte, opts CreateOptions) ([]byte, ArchiveInfo, error) {
 	var buf bytes.Buffer
-	m := Manifest{Version: 1, PacketDigest: packet.Digest(raw)}
+	info := ArchiveInfo{Manifest: Manifest{Version: 1, PacketDigest: packet.Digest(raw)}}
+	m := &info.Manifest
 	if opts.Compression != "" && opts.Compression != "store" && opts.Compression != "fast" && opts.Compression != "best" {
-		return nil, m, errors.New("compression must be store, fast, or best")
+		return nil, info, errors.New("compression must be store, fast, or best")
 	}
 	if _, err := file.ReadPacket(raw); err != nil {
-		return nil, m, err
+		return nil, info, err
 	}
 	if len(opts.Paths) < 1 || len(opts.Paths) > MaxAssets {
-		return nil, m, fmt.Errorf("select 1 to %d files with --attach", MaxAssets)
+		return nil, info, fmt.Errorf("select 1 to %d files with --attach", MaxAssets)
 	}
 	z := zip.NewWriter(&buf)
 	entries := entryWriter{zip: z}
 	if err := entries.add(packetPath, raw, opts.Compression); err != nil {
-		return nil, m, err
+		return nil, info, err
 	}
 	remaining := MaxTotalBytes
 	for i, path := range opts.Paths {
@@ -148,41 +158,42 @@ func Create(raw []byte, opts CreateOptions) ([]byte, Manifest, error) {
 		}
 		data, err := readSelection(path, readLimit)
 		if err != nil {
-			return nil, m, err
+			return nil, info, err
 		}
 		if opts.StripPNGMetadata && http.DetectContentType(data) == "image/png" {
 			data, err = stripPNGMetadata(data, limit)
 			if err != nil {
-				return nil, m, fmt.Errorf("cleaning %q: %w", filepath.Base(path), err)
+				return nil, info, fmt.Errorf("cleaning %q: %w", filepath.Base(path), err)
 			}
 		}
 		if len(data) > limit {
-			return nil, m, errors.New("attachments exceed bundle byte limits")
+			return nil, info, errors.New("attachments exceed bundle byte limits")
 		}
 		asset, err := describe(i, filepath.Base(path), data)
 		if err != nil {
-			return nil, m, err
+			return nil, info, err
 		}
 		if err := entries.add(asset.Path, data, assetCompression(asset.MediaType, opts.Compression)); err != nil {
-			return nil, m, err
+			return nil, info, err
 		}
 		m.Assets = append(m.Assets, asset)
 		remaining -= len(data)
 	}
 	meta, err := json.Marshal(m)
 	if err != nil {
-		return nil, m, err
+		return nil, info, err
 	}
 	if len(meta) > maxManifestBytes {
-		return nil, m, errors.New("asset manifest exceeds its byte limit")
+		return nil, info, errors.New("asset manifest exceeds its byte limit")
 	}
 	if err := entries.add(manifestPath, meta, opts.Compression); err != nil {
-		return nil, m, err
+		return nil, info, err
 	}
 	if err := z.Close(); err != nil {
-		return nil, m, err
+		return nil, info, err
 	}
-	return buf.Bytes(), m, nil
+	info.Storage = storageStats(buf.Len(), entries.contentBytes, entries.compressedBytes)
+	return buf.Bytes(), info, nil
 }
 
 // V1 uses single-disk ZIP32 with no archive comment. Bound directory metadata
@@ -283,12 +294,12 @@ func Read(blob []byte) (*Bundle, error) {
 		b.files = append(b.files, data)
 		remaining -= len(data)
 	}
-	b.Storage.ArchiveBytes = int64(len(blob))
+	var content, compressed int64
 	for _, f := range z.File {
-		b.Storage.ContentBytes += int64(f.UncompressedSize64)
-		b.Storage.CompressedBytes += int64(f.CompressedSize64)
+		content += int64(f.UncompressedSize64)
+		compressed += int64(f.CompressedSize64)
 	}
-	b.Storage.SavedBytes = b.Storage.ContentBytes - b.Storage.CompressedBytes
+	b.Storage = storageStats(len(blob), content, compressed)
 	return b, nil
 }
 
