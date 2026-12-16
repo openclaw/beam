@@ -111,16 +111,17 @@ airplane Wi-Fi. Choose `--compression best` when size matters more than packing
 time, or `--compression store` for older Beam readers. See
 [low-data transfers](docs/low-data.md) for compatibility, size reports and benchmarks.
 
-Open `task.html` to see the conversation and its media offline. Send the ZIP to preserve the original files and exact `packet.beam.json`. For a Gateway advertising `publishScreenshot`, create a bundle containing just the reviewed v2 packet and the PNG. The share command prints a link for people who have access to the snapshot.
+Open `task.html` to review the conversation and both files. Share the bundle with a Gateway that advertises `publishAttachments` to get one access-controlled link. Readers can view the PNG and download the PDF. OpenClaw accepts up to 512 KiB per file and 704 KiB combined.
 
 ```sh
-beam bundle create task.beam.json --attach screenshot.png --out screenshot.beam.zip
-beam share screenshot.beam.zip --to https://gateway.example
+beam share task.beam.zip --to https://gateway.example
 ```
 
-On builds that list `strip-png-metadata` under `bundleTransforms` in `beam capabilities --json`, add `--strip-png-metadata` to either create command to remove embedded metadata from static PNGs. Preview the resulting bundle before sharing. The flag keeps filenames and leaves other file types as selected. For Beam v0.2.0, install the newer CLI with `go install github.com/openclaw/beam/cmd/beam@main` to use this option.
+A Gateway that advertises `publishScreenshot` accepts a bundle with one PNG. Beam checks the whole selection before publishing. If the Gateway cannot accept it, deliver the reviewed ZIP directly. After an interrupted share, rerun the same command with the same Beam state. To release an existing share for handoff, run `beam handoff task.beam.json --to https://gateway.example` using the matching reviewed packet. The released publication retains both attachments.
 
-Other bundle types travel as a ZIP. On a text-only Gateway, share the reviewed packet and send the ZIP separately. [View the example](https://openclaw.github.io/beam/example.html) · [Bundle format and limits](docs/standalone-beam.md#portable-asset-bundles)
+On builds that list `strip-png-metadata` under `bundleTransforms` in `beam capabilities --json`, add `--strip-png-metadata` to the create command to remove embedded metadata from static PNGs. Preview the resulting bundle before sharing. The flag keeps filenames and leaves other file types as selected. For Beam v0.2.0, install the newer CLI with `go install github.com/openclaw/beam/cmd/beam@main` to use this option.
+
+[View the example](https://openclaw.github.io/beam/example.html) · [Bundle format and limits](docs/standalone-beam.md#portable-asset-bundles)
 
 ## Hugging Face traces
 

@@ -166,6 +166,7 @@ func (g *gateway) stop() {
 }
 
 type gatewayReceipts struct {
+	dropPublish      atomic.Bool
 	dropRelease      atomic.Bool
 	dropContinuation atomic.Bool
 	sendPosts        atomic.Int32
@@ -202,6 +203,9 @@ func (g *gateway) proxy(t *testing.T, person, clientIP string, receipts *gateway
 		if receipts != nil && r.StatusCode/100 == 2 {
 			path := r.Request.URL.Path
 			switch {
+			case r.Request.Method == "PUT" && strings.Contains(path, "/snapshots/") && receipts.dropPublish.CompareAndSwap(true, false):
+				_, _ = io.Copy(io.Discard, r.Body)
+				return errors.New("fixture dropped committed publish acknowledgement")
 			case r.Request.Method == "GET" && strings.Contains(path, "/requests/"):
 				receipts.statusReads.Add(1)
 			case r.Request.Method == "POST" && strings.HasSuffix(path, "/release") && receipts.dropRelease.CompareAndSwap(true, false):

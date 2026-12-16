@@ -39,7 +39,7 @@ const usage = `Usage: beam COMMAND [options]
   beam resolve --in HARNESS --handle ID      Resolve an existing local reference
   beam lookup --in HARNESS --operation-id ID Query a previous operation
   beam send --in HARNESS --handle ID --message TEXT
-  beam share FILE --to ENDPOINT              Publish a reviewed packet or single-PNG bundle
+  beam share FILE --to ENDPOINT              Publish a reviewed packet with an optional PNG and accompanying PDF
   beam handoff FILE --to ENDPOINT            Release a reviewed packet
   beam pull LINK --out FILE                  Read an authorized remote snapshot
   beam continue LINK --message TEXT          Send a new instruction at the destination

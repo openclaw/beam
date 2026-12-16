@@ -236,7 +236,7 @@ func run(ctx context.Context, name string, args []string, stdin io.Reader, stdou
 			}
 		}
 		if name == "share" && len(raw) >= 4 && string(raw[:4]) == "PK\x03\x04" {
-			result, err = c.shareScreenshot(ctx, raw, o.id)
+			result, err = c.shareBundle(ctx, raw, o.id)
 			break
 		}
 		var meta struct {

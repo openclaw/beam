@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +25,18 @@ func withAccess(c cli, token string) cli {
 }
 
 func TestSignedAccessActorsOnOpenClaw(t *testing.T) {
+	testSignedAccessShare(t, "")
+}
+
+func TestSignedAccessACPXAttachmentShare(t *testing.T) {
+	packet := os.Getenv("BEAM_E2E_ACPX_PACKET")
+	if packet == "" {
+		t.Skip("set BEAM_E2E_ACPX_PACKET to the native OpenCode ACP fixture")
+	}
+	testSignedAccessShare(t, packet)
+}
+
+func testSignedAccessShare(t *testing.T, nativePacket string) {
 	c := newCLI(t)
 	model := httptest.NewServer(new(modelCalls))
 	defer model.Close()
@@ -51,14 +65,29 @@ func TestSignedAccessActorsOnOpenClaw(t *testing.T) {
 	}))
 	defer edge.Close()
 	packet := filepath.Join(c.dir, "reviewed.beam.json")
-	if err := os.WriteFile(packet, c.reviewed(t), 0600); err != nil {
-		t.Fatal(err)
+	upload := packet
+	var media mediaFixture
+	if nativePacket == "" {
+		if err := os.WriteFile(packet, c.reviewed(t), 0600); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		packet = nativePacket
+		var p struct {
+			Source string
+			Items  []struct{ Text string }
+		}
+		if err := json.Unmarshal(c.run(t, nil, "inspect", packet), &p); err != nil || p.Source != "acpx" || len(p.Items) != 2 || !strings.Contains(p.Items[0].Text, sourceMarker) || !strings.Contains(p.Items[0].Text, "[REDACTED_EMAIL]") || p.Items[1].Text != "The fixture received your authorized prompt." {
+			t.Fatal("expected the native OpenCode ACP reviewed conversation")
+		}
+		media = reviewedMediaBundle(t, c, packet, true)
+		upload = "rich.beam.zip"
 	}
 	expiry := time.Now().Add(time.Hour)
 	owner := issueFixtureAccess(t, key, "publisher", fixtureAudience, expiry)
 	peer := issueFixtureAccess(t, key, "teammate", fixtureAudience, expiry)
 	for _, bad := range []string{"", issueFixtureAccess(t, key, "publisher", "other-app", expiry), issueFixtureAccess(t, key, "publisher", fixtureAudience, time.Now().Add(-time.Hour)), issueFixtureAccess(t, fixtureAccessKey(t), "publisher", fixtureAudience, expiry)} {
-		out, diag, err := withAccess(c, bad).command(t, nil, "share", packet, "--to", edge.URL, "--json")
+		out, diag, err := withAccess(c, bad).command(t, nil, "share", upload, "--to", edge.URL, "--json")
 		if err == nil || (bad != "" && (bytes.Contains(out, []byte(bad)) || bytes.Contains(diag, []byte(bad)))) {
 			t.Fatal("invalid edge identity accepted or exposed")
 		}
@@ -72,7 +101,7 @@ func TestSignedAccessActorsOnOpenClaw(t *testing.T) {
 		Revision, Digest string
 	}
 	db := filepath.Join(c.dir, "publisher.sqlite")
-	machineResult(t, withAccess(c, owner).run(t, nil, "share", packet, "--to", edge.URL, "--state", db, "--json"), &pub)
+	machineResult(t, withAccess(c, owner).run(t, nil, "share", upload, "--to", edge.URL, "--state", db, "--json"), &pub)
 	if !pub.CanRelease || pub.APIURL == "" {
 		t.Fatal("verified publisher did not own publication")
 	}
@@ -80,6 +109,27 @@ func TestSignedAccessActorsOnOpenClaw(t *testing.T) {
 	want, err := os.ReadFile(packet)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatal("authorized peer failed to read reviewed bytes")
+	}
+	if nativePacket != "" {
+		for _, access := range []struct {
+			token  string
+			status int
+		}{{"", http.StatusUnauthorized}, {peer, http.StatusOK}} {
+			req, err := http.NewRequestWithContext(t.Context(), "GET", pub.APIURL+media.documentPath, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Cf-Access-Token", access.token)
+			res, err := edge.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(res.Body)
+			res.Body.Close()
+			if err != nil || res.StatusCode != access.status || access.status == http.StatusOK && !bytes.Equal(body, media.pdf) {
+				t.Fatalf("signed edge download status=%d, wanted=%d, err=%v", res.StatusCode, access.status, err)
+			}
+		}
 	}
 	body, _ := json.Marshal(map[string]string{"digest": pub.Digest})
 	req, err := http.NewRequestWithContext(t.Context(), "POST", pub.APIURL+"/release", bytes.NewReader(body))

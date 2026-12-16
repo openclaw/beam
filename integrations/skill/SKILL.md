@@ -13,7 +13,7 @@ When `beam capabilities --json` reports bundle version 1, run `beam bundle creat
 
 If the user requests PNG metadata removal, check for `strip-png-metadata` in `result.bundleTransforms`. On a supported build, pass `--strip-png-metadata` during creation. If the capability is missing, tell the user before sharing. Check the filenames and image content, too.
 
-Run `beam bundle inspect handoff.beam.zip --json` and show the result with `beam bundle preview handoff.beam.zip --out handoff.html`. A Gateway advertising `publishScreenshot` accepts a reviewed v2 packet with one PNG within its limits. Deliver other bundles as ZIP files. [Bundle workflow](https://github.com/openclaw/beam#images-and-files)
+Run `beam bundle inspect handoff.beam.zip --json` and show the result with `beam bundle preview handoff.beam.zip --out handoff.html`. Share the reviewed bundle with `beam share handoff.beam.zip --to "$endpoint"` when the Gateway advertises `publishScreenshot` for one PNG or `publishAttachments` for one PNG and one PDF. Readers with access can download the PDF from the resulting publication. Deliver the reviewed ZIP directly when the Gateway cannot accept the whole selection. [Bundle workflow](https://github.com/openclaw/beam#images-and-files)
 
 ## Copy a conversation
 

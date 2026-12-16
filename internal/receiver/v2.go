@@ -16,6 +16,8 @@ import (
 )
 
 type Capabilities struct {
+	MaxDocumentBytes            int      `json:"maxDocumentBytes,omitempty"`
+	MaxAttachmentBytes          int      `json:"maxAttachmentBytes,omitempty"`
 	MaxScreenshotBytes          int      `json:"maxScreenshotBytes,omitempty"`
 	Protocol                    int      `json:"protocol"`
 	PacketVersions              []int    `json:"packetVersions"`
@@ -151,10 +153,10 @@ func (c *Client) sharePacket(ctx context.Context, caps Capabilities, data []byte
 	if !slices.Contains(caps.PacketVersions, p.Version) {
 		return Publication{}, failure("unsupported_packet_version", "never")
 	}
-	return c.publish(ctx, p.BeamID, data, packet.Digest(data), "", preservePreviewOnHandoff)
+	return c.publish(ctx, p.BeamID, data, packet.Digest(data), presentation{}, preservePreviewOnHandoff)
 }
 
-func (c *Client) publish(ctx context.Context, beamID string, data []byte, digest, presentationDigest string, preservePreviewOnHandoff bool) (Publication, error) {
+func (c *Client) publish(ctx context.Context, beamID string, data []byte, digest string, media presentation, preservePreviewOnHandoff bool) (Publication, error) {
 	s, err := c.journal()
 	if err != nil {
 		return Publication{}, err
@@ -178,7 +180,7 @@ func (c *Client) publish(ctx context.Context, beamID string, data []byte, digest
 			if head.State == "released" || head.State == "ready" || head.State == "released_unbound" {
 				return Publication{}, failure("source_retired", "after_reconcile")
 			}
-			if head.State != "legacy_unbound" && head.Digest == digest && (preservePreviewOnHandoff || head.PresentationDigest == presentationDigest) {
+			if head.State != "legacy_unbound" && head.Digest == digest && (preservePreviewOnHandoff || head.PresentationDigest == media.digest) {
 				head.Disposition = "unchanged"
 				return head, nil
 			}
@@ -202,7 +204,7 @@ func (c *Client) publish(ctx context.Context, beamID string, data []byte, digest
 			return Publication{}, err
 		}
 	}
-	pub, putErr := c.putSnapshot(ctx, pending, digest, presentationDigest)
+	pub, putErr := c.putSnapshot(ctx, pending, digest, media)
 	switch {
 	case putErr == nil || asHTTP(putErr, http.StatusPreconditionFailed):
 		// A receiver replays a committed success before checking its old precondition.
@@ -225,10 +227,10 @@ func (c *Client) publish(ctx context.Context, beamID string, data []byte, digest
 	return pub, putErr
 }
 
-func (c *Client) putSnapshot(ctx context.Context, pending journal.Pending, digest, presentationDigest string) (Publication, error) {
+func (c *Client) putSnapshot(ctx context.Context, pending journal.Pending, digest string, media presentation) (Publication, error) {
 	h := http.Header{"Idempotency-Key": {pending.ID}}
-	if presentationDigest != "" {
-		h.Set("Content-Type", screenshotContentType)
+	if media.contentType != "" {
+		h.Set("Content-Type", media.contentType)
 	}
 	if pending.Condition == "*" {
 		h.Set("If-None-Match", "*")
@@ -241,7 +243,7 @@ func (c *Client) putSnapshot(ctx context.Context, pending journal.Pending, diges
 		return Publication{}, err
 	}
 	var pub Publication
-	if json.Unmarshal(r.body, &pub) != nil || pub.Digest != digest || pub.PresentationDigest != presentationDigest || !slices.Contains([]string{"applied", "unchanged"}, pub.Disposition) {
+	if json.Unmarshal(r.body, &pub) != nil || pub.Digest != digest || pub.PresentationDigest != media.digest || !slices.Contains([]string{"applied", "unchanged"}, pub.Disposition) {
 		return Publication{}, failure("invalid_publish_receipt", "after_reconcile")
 	}
 	if err := c.checkPublication(&pub, pending.Resource, suffix); err != nil {

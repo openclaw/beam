@@ -292,10 +292,24 @@ func Read(blob []byte) (*Bundle, error) {
 	return b, nil
 }
 
-// SinglePNG returns the reviewed file only when the destination can carry the entire selection.
-func (b *Bundle) SinglePNG() (string, []byte, bool) {
-	if len(b.Manifest.Assets) != 1 || b.Manifest.Assets[0].MediaType != "image/png" {
-		return "", nil, false
+// NamedFile carries the reviewed name alongside the verified member bytes.
+type NamedFile struct {
+	Name string
+	Data []byte
+}
+
+// ScreenshotFiles selects the whole Gateway presentation, independent of ZIP order.
+func (b *Bundle) ScreenshotFiles() (image, document NamedFile, ok bool) {
+	for i, asset := range b.Manifest.Assets {
+		file := NamedFile{asset.Name, b.files[i]}
+		switch {
+		case asset.MediaType == "image/png" && image.Data == nil:
+			image = file
+		case asset.MediaType == "application/pdf" && document.Data == nil:
+			document = file
+		default:
+			return NamedFile{}, NamedFile{}, false
+		}
 	}
-	return b.Manifest.Assets[0].Name, b.files[0], true
+	return image, document, image.Data != nil
 }
