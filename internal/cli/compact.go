@@ -8,7 +8,7 @@ import (
 	"github.com/openclaw/beam/internal/packet"
 )
 
-func compactCommand(o options, raw []byte, in io.Reader, out io.Writer) (any, error) {
+func compactCommand(o options, reviewed packet.Reviewed, in io.Reader, out io.Writer) (any, error) {
 	dst := o.values["out"]
 	if dst != "" && dst != "-" {
 		target, err := os.Stat(dst)
@@ -32,11 +32,11 @@ func compactCommand(o options, raw []byte, in io.Reader, out io.Writer) (any, er
 			}
 		}
 	}
-	_, compacted, report, err := repack(raw, o.clean)
+	_, compacted, report, err := repack(reviewed, o.clean)
 	if err != nil {
 		return nil, err
 	}
-	result := map[string]any{"sourceDigest": packet.Digest(raw), "digest": packet.Digest(compacted), "bytes": len(compacted), "report": report}
+	result := map[string]any{"sourceDigest": packet.Digest(reviewed.Raw), "digest": packet.Digest(compacted), "bytes": len(compacted), "report": report}
 	if dst != "" && dst != "-" {
 		if err := save(dst, compacted, out); err != nil {
 			return nil, err

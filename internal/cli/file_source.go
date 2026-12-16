@@ -6,18 +6,14 @@ import (
 	"reflect"
 	"unicode/utf8"
 
-	"github.com/openclaw/beam/internal/adapters/file"
 	"github.com/openclaw/beam/internal/clean"
 	"github.com/openclaw/beam/internal/packet"
 )
 
 // Repacking an existing portable selection must retain its source identity. If
-// cleaning leaves a v2 document semantically unchanged, its reviewed bytes survive too.
-func repack(data []byte, opts clean.Options) (packet.Packet, []byte, clean.Report, error) {
-	p, err := file.ReadPacket(data)
-	if err != nil {
-		return packet.Packet{}, nil, clean.Report{}, err
-	}
+// cleaning leaves a current packet unchanged, its reviewed bytes survive too.
+func repack(reviewed packet.Reviewed, opts clean.Options) (packet.Packet, []byte, clean.Report, error) {
+	p := reviewed.Packet
 	c := clean.Candidate{Source: p.Source, Origin: clean.Origin{Adapter: p.Source, SourceHome: "portable", NativeSession: p.BeamID}, Title: p.Title, UpdatedAt: p.UpdatedAt, Completed: p.Completed, SourceModel: p.SourceModel, Goal: p.Goal, Completeness: "complete"}
 	if p.Truncated {
 		c.Completeness = "partial"
@@ -31,8 +27,8 @@ func repack(data []byte, opts clean.Options) (packet.Packet, []byte, clean.Repor
 	}
 	cleaned.BeamID = p.BeamID
 	cleaned.Version = p.Version
-	if _, err := packet.Parse(data); err == nil && reflect.DeepEqual(cleaned, p) {
-		return cleaned, data, report, nil
+	if reviewed.WireVersion == cleaned.Version && reflect.DeepEqual(cleaned, p) {
+		return cleaned, reviewed.Raw, report, nil
 	}
 	wire, err := packet.Marshal(cleaned)
 	return cleaned, wire, report, err
@@ -40,7 +36,11 @@ func repack(data []byte, opts clean.Options) (packet.Packet, []byte, clean.Repor
 
 func stdinSelection(data []byte, opts clean.Options) (packet.Packet, []byte, clean.Report, error) {
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
-		return repack(data, opts)
+		reviewed, err := packet.ReadReviewed(data)
+		if err != nil {
+			return packet.Packet{}, nil, clean.Report{}, err
+		}
+		return repack(reviewed, opts)
 	}
 	if !utf8.Valid(data) {
 		return packet.Packet{}, nil, clean.Report{}, fmt.Errorf("stdin requires a Beam packet or UTF-8 text")

@@ -31,6 +31,19 @@ func encode(t *testing.T, p packet.Packet) []byte {
 	return b
 }
 
+func exportReviewed(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	reviewed, err := packet.ReadReviewed(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Marshal(reviewed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func decode(t *testing.T, b []byte) (session, []envelope) {
 	t.Helper()
 	if len(b) == 0 || b[len(b)-1] != '\n' {
@@ -66,10 +79,7 @@ func decode(t *testing.T, b []byte) (session, []envelope) {
 func TestSTSRetainsReviewedContentAndProvenance(t *testing.T) {
 	p := fixture()
 	raw := encode(t, p)
-	b, err := Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := exportReviewed(t, raw)
 	s, messages := decode(t, b)
 	if s.Beam.SourceDigest != packet.Digest(raw) || s.Beam.SourceID != p.BeamID ||
 		s.Beam.Source != p.Source || s.Beam.UpdatedAt != p.UpdatedAt ||
@@ -113,10 +123,7 @@ func TestSTSGoalAndTruncationAreVisible(t *testing.T) {
 	p.Version, p.Truncated = 3, true
 	budget := int64(10000)
 	p.Goal = &packet.Goal{Objective: "Finish the fixture", Status: "paused", TokenBudget: &budget, TokensUsed: 300}
-	b, err := Marshal(encode(t, p))
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := exportReviewed(t, encode(t, p))
 	s, messages := decode(t, b)
 	if s.Beam.Goal == nil || s.Beam.Goal.Objective != p.Goal.Objective ||
 		s.Beam.Goal.TokensUsed != 300 || *s.Beam.Goal.TokenBudget != budget ||
@@ -133,19 +140,13 @@ func TestSTSGoalAndTruncationAreVisible(t *testing.T) {
 func TestSTSStableSnapshotIdentity(t *testing.T) {
 	p := fixture()
 	raw := encode(t, p)
-	a, err := Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := Marshal(raw)
-	if err != nil || !bytes.Equal(a, b) {
+	a := exportReviewed(t, raw)
+	b := exportReviewed(t, raw)
+	if !bytes.Equal(a, b) {
 		t.Fatal("same reviewed bytes must yield identical output")
 	}
 	p.Truncated = true
-	c, err := Marshal(encode(t, p))
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := exportReviewed(t, encode(t, p))
 	sa, _ := decode(t, a)
 	sc, _ := decode(t, c)
 	if sa.ID == sc.ID || sa.Beam.SourceID != sc.Beam.SourceID {
@@ -159,25 +160,10 @@ func TestSTSLegacyPacket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := exportReviewed(t, raw)
 	s, messages := decode(t, b)
 	if s.Beam.PacketVersion != 1 || s.Beam.SourceDigest != packet.Digest(raw) || len(messages) != 4 {
 		t.Fatalf("incorrect legacy projection: %+v", s.Beam)
-	}
-}
-
-func TestSTSRejectsInvalidInput(t *testing.T) {
-	for _, raw := range [][]byte{
-		nil, []byte("{}"), []byte(`{"type":"session","harness":"native"}`),
-		append(encode(t, fixture()), []byte("{}")...),
-		[]byte(strings.Repeat(" ", packet.MaxBytes+1)),
-	} {
-		if _, err := Marshal(raw); err == nil {
-			t.Fatalf("accepted invalid input: %.80s", raw)
-		}
 	}
 }
 
@@ -185,10 +171,7 @@ func TestSTSDoesNotSilentlyCleanOrCompact(t *testing.T) {
 	p := fixture()
 	p.Items[0].Text = "/home/fixture/private.txt keep this reviewed text"
 	p.Items = append(p.Items, packet.Item{Type: "agentMessage", Text: "the final item"})
-	b, err := Marshal(encode(t, p))
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := exportReviewed(t, encode(t, p))
 	_, messages := decode(t, b)
 	if len(messages) != 5 || messages[1].Message.Content != p.Items[0].Text ||
 		messages[4].Message.Content != "the final item" {

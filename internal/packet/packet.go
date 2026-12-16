@@ -174,6 +174,29 @@ func (p Packet) Validate() error {
 	return nil
 }
 
+// Reviewed pairs the normalized packet with the exact input used for digests
+// and publication. A legacy v1 input has WireVersion 1 and Packet.Version 2.
+// Raw aliases the input and must be treated as read-only.
+type Reviewed struct {
+	Packet      Packet
+	Raw         []byte
+	WireVersion int
+}
+
+// ReadReviewed accepts current packets and local legacy imports. Wire protocols
+// requiring a current packet use Parse directly.
+func ReadReviewed(raw []byte) (Reviewed, error) {
+	p, err := Parse(raw)
+	if err == nil {
+		return Reviewed{Packet: p, Raw: raw, WireVersion: p.Version}, nil
+	}
+	legacy, legacyErr := ImportV1(raw)
+	if legacyErr != nil {
+		return Reviewed{}, err
+	}
+	return Reviewed{Packet: legacy, Raw: raw, WireVersion: 1}, nil
+}
+
 func Parse(data []byte) (Packet, error) {
 	var p Packet
 	if err := DecodeClosed(data, MaxBytes, &p); err != nil {

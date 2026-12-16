@@ -61,7 +61,7 @@ func TestReadDeflatedBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile("../../conformance/packet/example.beam.json")
-	if !bytes.Equal(raw, b.PacketBytes) || !bytes.Equal(b.files[0], bytes.Repeat([]byte("reviewed note\n"), 100)) {
+	if !bytes.Equal(raw, b.Reviewed.Raw) || !bytes.Equal(b.files[0], bytes.Repeat([]byte("reviewed note\n"), 100)) {
 		t.Fatal("reviewed bytes changed")
 	}
 }
@@ -122,7 +122,7 @@ func TestAdaptiveCompression(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(b.PacketBytes, raw) || !bytes.Equal(b.files[0], data) {
+			if !bytes.Equal(b.Reviewed.Raw, raw) || !bytes.Equal(b.files[0], data) {
 				t.Fatal("reviewed bytes changed")
 			}
 			z, err := zip.NewReader(bytes.NewReader(blob), int64(len(blob)))

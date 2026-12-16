@@ -15,7 +15,11 @@ import (
 
 func TestExportHFCLI(t *testing.T) {
 	raw := compactInput(t)
-	want, err := traceexport.Marshal(raw)
+	reviewed, err := packet.ReadReviewed(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := traceexport.Marshal(reviewed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +73,10 @@ func TestExportInvalidOptionsCreateNothing(t *testing.T) {
 		{string(raw), []string{"--format", "hf", "--compact"}},
 		{string(raw), []string{"--format", "hf", "--format", "hf"}},
 		{string(raw), []string{"--format", "hf", "--to", "https://example.invalid"}},
+		{"", []string{"--format", "hf"}},
+		{"{}", []string{"--format", "hf"}},
+		{`{"type":"session","harness":"native"}`, []string{"--format", "hf"}},
+		{string(raw) + "{}", []string{"--format", "hf"}},
 		{"not a packet", []string{"--format", "hf"}},
 		{strings.Repeat(" ", packet.MaxBytes+1), []string{"--format", "hf"}},
 	} {

@@ -9,7 +9,7 @@ import (
 	"github.com/openclaw/beam/internal/traceexport"
 )
 
-func exportCommand(o options, raw []byte, out io.Writer) (any, error) {
+func exportCommand(o options, reviewed packet.Reviewed, out io.Writer) (any, error) {
 	if err := o.require("format"); err != nil {
 		return nil, err
 	}
@@ -20,7 +20,7 @@ func exportCommand(o options, raw []byte, out io.Writer) (any, error) {
 	if o.values["json"] != "" && (path == "" || path == "-") {
 		return nil, fmt.Errorf("--json requires --out FILE; omit --json to stream JSONL")
 	}
-	data, err := traceexport.Marshal(raw)
+	data, err := traceexport.Marshal(reviewed)
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func exportCommand(o options, raw []byte, out io.Writer) (any, error) {
 	}
 	return map[string]any{
 		"path": path, "format": "hf", "representation": "visible-conversation", "fullTrace": false,
-		"sourceDigest": packet.Digest(raw), "digest": packet.Digest(data), "bytes": len(data),
+		"sourceDigest": packet.Digest(reviewed.Raw), "digest": packet.Digest(data), "bytes": len(data),
 	}, nil
 }
 

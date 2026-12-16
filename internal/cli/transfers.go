@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/openclaw/beam/internal/adapter"
-	"github.com/openclaw/beam/internal/adapters/file"
 	"github.com/openclaw/beam/internal/clean"
 	"github.com/openclaw/beam/internal/packet"
 )
@@ -123,13 +122,12 @@ func pick(v string) string {
 	return id()
 }
 
-func inputPacket(name string, in io.Reader) (packet.Packet, []byte, error) {
+func inputPacket(name string, in io.Reader) (packet.Reviewed, error) {
 	raw, err := loadInput(name, in, packet.MaxBytes)
 	if err != nil {
-		return packet.Packet{}, nil, err
+		return packet.Reviewed{}, err
 	}
-	p, err := file.ReadPacket(raw)
-	return p, raw, err
+	return packet.ReadReviewed(raw)
 }
 
 func matchDigest(expected string, data []byte) error {
@@ -168,11 +166,11 @@ func (a App) pack(ctx context.Context, reg Registry, o options, in io.Reader) (p
 			return stdinSelection(data, o.clean)
 		}
 		if strings.EqualFold(filepath.Ext(s), ".json") {
-			data, err := loadInput(s, in, packet.MaxBytes)
+			reviewed, err := inputPacket(s, in)
 			if err != nil {
 				return packet.Packet{}, nil, report, err
 			}
-			return repack(data, o.clean)
+			return repack(reviewed, o.clean)
 		}
 	}
 	src, err := a.selectAdapter(reg, o.values["from"])

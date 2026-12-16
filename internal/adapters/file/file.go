@@ -41,18 +41,6 @@ func (a Adapter) Call(ctx context.Context, r adapter.Request) (any, error) {
 	}
 }
 
-func ReadPacket(data []byte) (packet.Packet, error) {
-	p, err := packet.Parse(data)
-	if err == nil {
-		return p, nil
-	}
-	v1, v1err := packet.ImportV1(data)
-	if v1err == nil {
-		return v1, nil
-	}
-	return packet.Packet{}, err
-}
-
 func read(r adapter.Request) (adapter.ReadResult, error) {
 	path, err := filepath.Abs(r.Selection)
 	if err != nil {
@@ -84,10 +72,11 @@ func read(r adapter.Request) (adapter.ReadResult, error) {
 	c := clean.Candidate{Source: "file", Origin: clean.Origin{Adapter: "file", SourceHome: home, NativeSession: path},
 		Title: filepath.Base(path), UpdatedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Completed: true, Completeness: "complete"}
 	if strings.EqualFold(filepath.Ext(path), ".json") {
-		p, err := ReadPacket(b)
+		reviewed, err := packet.ReadReviewed(b)
 		if err != nil {
 			return adapter.ReadResult{}, err
 		}
+		p := reviewed.Packet
 		c.Title, c.UpdatedAt, c.Completed, c.SourceModel = p.Title, p.UpdatedAt, p.Completed, p.SourceModel
 		c.Goal = p.Goal
 		if p.Truncated {

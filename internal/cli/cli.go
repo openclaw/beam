@@ -279,18 +279,19 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 		}
 		return open(ctx, dst, p, o)
 	case "inspect", "review", "compact", "export", "render", "plan", "open", "convert":
-		p, b, err := inputPacket(o.args[0], in)
+		reviewed, err := inputPacket(o.args[0], in)
 		if err != nil {
 			return nil, err
 		}
+		p, b := reviewed.Packet, reviewed.Raw
 		if err := matchDigest(o.values["expect-digest"], b); err != nil {
 			return nil, err
 		}
 		if cmd == "compact" {
-			return compactCommand(o, b, in, out)
+			return compactCommand(o, reviewed, in, out)
 		}
 		if cmd == "export" {
-			return exportCommand(o, b, out)
+			return exportCommand(o, reviewed, out)
 		}
 		if cmd == "review" {
 			return review(p, b, o, out)

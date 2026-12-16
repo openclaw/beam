@@ -16,13 +16,18 @@ import (
 )
 
 func TestShareReviewedPresentation(t *testing.T) {
-	t.Run("PNG", func(t *testing.T) { testSharePresentation(t, false) })
-	t.Run("PNG and PDF", func(t *testing.T) { testSharePresentation(t, true) })
+	t.Run("PNG", func(t *testing.T) { testSharePresentation(t, false, 2) })
+	t.Run("PNG and PDF", func(t *testing.T) { testSharePresentation(t, true, 2) })
+	t.Run("v3 goal with PNG and PDF", func(t *testing.T) { testSharePresentation(t, true, 3) })
 }
 
-func testSharePresentation(t *testing.T, withPDF bool) {
+func testSharePresentation(t *testing.T, withPDF bool, version int) {
 	dir := t.TempDir()
-	raw := append(fixture(t), '\n')
+	raw := fixture(t)
+	if version == 3 {
+		raw = bytes.Replace(raw, []byte(`"version":2`), []byte(`"version":3,"goal":{"objective":"keep the fixture","status":"paused","tokensUsed":1}`), 1)
+	}
+	raw = append(raw, '\n')
 	var pngBytes bytes.Buffer
 	if err := png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
@@ -58,11 +63,15 @@ func testSharePresentation(t *testing.T, withPDF bool) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case v2Path + "/capabilities":
+			versions := []int{2}
 			ops := []string{"publish"}
 			if supported {
+				versions = append(versions, 3)
+			}
+			if supported || version == 3 {
 				ops = append(ops, operation)
 			}
-			json.NewEncoder(w).Encode(Capabilities{Protocol: 2, PacketVersions: []int{2}, MaxBodyBytes: packet.MaxBytes, MaxScreenshotBytes: pngBytes.Len(), MaxDocumentBytes: len(doc), MaxAttachmentBytes: pngBytes.Len() + len(doc), Operations: ops})
+			json.NewEncoder(w).Encode(Capabilities{Protocol: 2, PacketVersions: versions, MaxBodyBytes: packet.MaxBytes, MaxScreenshotBytes: pngBytes.Len(), MaxDocumentBytes: len(doc), MaxAttachmentBytes: pngBytes.Len() + len(doc), Operations: ops})
 		case v2Path + "/snapshots/" + fixtureID + "/head":
 			if head == nil {
 				w.WriteHeader(404)
@@ -161,6 +170,42 @@ func testSharePresentation(t *testing.T, withPDF bool) {
 	result, err := client.Share(t.Context(), raw)
 	if err != nil || result.PresentationDigest != "" || removals != 1 {
 		t.Fatal("text-only share did not remove the screenshot", err)
+	}
+}
+
+func TestLegacyBundleCanBePreviewedButRequiresReviewBeforeShare(t *testing.T) {
+	raw := bytes.Replace(fixture(t), []byte(`"version":2`), []byte(`"version":1,"hookEvent":"stop"`), 1)
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	imagePath := filepath.Join(dir, "preview.png")
+	if err := os.WriteFile(imagePath, picture.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive, info, err := bundle.Create(raw, bundle.CreateOptions{Paths: []string{imagePath}})
+	if err != nil || info.Manifest.PacketDigest != packet.Digest(raw) {
+		t.Fatalf("creating legacy bundle: %v", err)
+	}
+	b, err := bundle.Read(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := b.Preview()
+	if err != nil || !bytes.Contains(preview, []byte("reviewed context")) {
+		t.Fatalf("previewing legacy bundle: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unreviewed v1 publication contacted receiver: %s", r.URL.Path)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	code, err := Run(t.Context(), "share", []string{"-", "--to", srv.URL, "--state", filepath.Join(dir, "state.sqlite"), "--json"}, bytes.NewReader(archive), &out, &out)
+	var result struct{ Error struct{ Code string } }
+	if err != nil || code != 2 || json.Unmarshal(out.Bytes(), &result) != nil || result.Error.Code != "review_v2_packet_first" {
+		t.Fatalf("share: exit=%d error=%v output=%s", code, err, out.Bytes())
 	}
 }
 
