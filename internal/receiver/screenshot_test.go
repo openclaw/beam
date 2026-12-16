@@ -184,11 +184,11 @@ func TestShareBundleRejectsIncompleteSelection(t *testing.T) {
 		change func(*Capabilities)
 		code   string
 	}{
-		{"missing PNG", []string{"brief.pdf"}, nil, "unsupported_bundle_selection"},
-		{"extra file", append(pair, "notes.txt"), nil, "unsupported_bundle_selection"},
-		{"duplicate PNG", []string{"image.png", "image.png"}, nil, "unsupported_bundle_selection"},
-		{"duplicate PDF", append(pair, "brief.pdf"), nil, "unsupported_bundle_selection"},
-		{"text alongside PNG", []string{"image.png", "notes.txt"}, nil, "unsupported_bundle_selection"},
+		{"missing PNG", []string{"brief.pdf"}, nil, "one_png_bundle_required"},
+		{"extra file", append(pair, "notes.txt"), nil, "one_png_bundle_required"},
+		{"duplicate PNG", []string{"image.png", "image.png"}, nil, "one_png_bundle_required"},
+		{"duplicate PDF", append(pair, "brief.pdf"), nil, "one_png_bundle_required"},
+		{"text alongside PNG", []string{"image.png", "notes.txt"}, nil, "one_png_bundle_required"},
 		{"screenshot-only receiver", pair, func(c *Capabilities) { c.Operations = []string{"publish", "publishScreenshot"} }, "attachments_unsupported"},
 		{"missing image limit", pair, func(c *Capabilities) { c.MaxScreenshotBytes = 0 }, "attachments_unsupported"},
 		{"missing document limit", pair, func(c *Capabilities) { c.MaxDocumentBytes = 0 }, "attachments_unsupported"},

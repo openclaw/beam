@@ -5,6 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,6 +182,56 @@ func TestReviewAndRender(t *testing.T) {
 	}
 	if _, _, err := c.command(t, nil, "render", invalidPath); err == nil {
 		t.Fatal("render accepted an undeclared ownership field")
+	}
+}
+
+func TestShareBundleMachineErrors(t *testing.T) {
+	c := newCLI(t)
+	raw := c.reviewed(t)
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"image.png": picture.Bytes(), "brief.pdf": []byte("%PDF-1.4\n%%EOF")} {
+		if err := os.WriteFile(filepath.Join(c.dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		files []string
+		code  string
+		exit  int
+	}{
+		{"duplicate PNG", []string{"image.png", "image.png"}, "one_png_bundle_required", 2},
+		{"PDF only", []string{"brief.pdf"}, "one_png_bundle_required", 2},
+		{"receiver supports only screenshots", []string{"image.png", "brief.pdf"}, "attachments_unsupported", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if tc.exit != 3 || req.Method != "GET" || req.URL.Path != "/api/v2/beam/capabilities" {
+					t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+				}
+				io.WriteString(w, `{"protocol":2,"packetVersions":[2],"operations":["publish","publishScreenshot"],"maxBodyBytes":57344,"maxScreenshotBytes":524288}`)
+			}))
+			defer server.Close()
+			zip := filepath.Join(t.TempDir(), "reviewed.zip")
+			args := []string{"bundle", "create", "-", "--out", zip}
+			for _, name := range tc.files {
+				args = append(args, "--attach", name)
+			}
+			c.run(t, raw, args...)
+			out, _, err := c.command(t, nil, "share", zip, "--to", server.URL, "--json")
+			var exit *exec.ExitError
+			var response struct {
+				Protocol int
+				OK       bool
+				Error    struct{ Code, Retry string }
+			}
+			if !errors.As(err, &exit) || exit.ExitCode() != tc.exit || json.Unmarshal(out, &response) != nil || response.Protocol != 1 || response.OK || response.Error.Code != tc.code || response.Error.Retry != "never" {
+				t.Fatalf("expected exit %d and %s, got %v, %s", tc.exit, tc.code, err, out)
+			}
+		})
 	}
 }
 

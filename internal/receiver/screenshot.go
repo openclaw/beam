@@ -49,7 +49,7 @@ func (c *Client) shareBundle(ctx context.Context, archive []byte, selectedID str
 	}
 	image, doc, ok := b.ScreenshotFiles()
 	if !ok {
-		return Publication{}, failure("unsupported_bundle_selection", "never")
+		return Publication{}, failure("one_png_bundle_required", "never")
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(image.Data))
 	if err != nil || uint64(cfg.Width)*uint64(cfg.Height) > 16_777_216 || !bytes.HasSuffix(image.Data, []byte("\x00\x00\x00\x00IEND\xae\x42\x60\x82")) {

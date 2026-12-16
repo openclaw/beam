@@ -103,7 +103,7 @@ The cleaned PNG drops EXIF (including embedded location), text, timestamps, colo
 
 ### Gateway sharing
 
-`beam share task.beam.zip --to ENDPOINT` publishes a reviewed packet with exactly one PNG and optionally one PDF. The sender verifies every member, the packet version, and the limits advertised by the authenticated receiver before making one conditional snapshot PUT. Either attachment order produces the same request. Other selections can travel as the reviewed ZIP.
+`beam share task.beam.zip --to ENDPOINT` publishes a reviewed packet with exactly one PNG and optionally one PDF. The sender verifies every member, the packet version, and the limits advertised by the authenticated receiver before making one conditional snapshot PUT. Either attachment order produces the same request. Other selections can travel as the reviewed ZIP. For an invalid selection, `beam share --json` returns `one_png_bundle_required` and exits with status 2. Sending a valid PNG and PDF to a receiver without paired-attachment support returns `attachments_unsupported` and exits with status 3.
 
 | Selection | Required operations | Required positive limits | PUT media type |
 | --- | --- | --- | --- |
