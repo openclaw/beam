@@ -36,6 +36,7 @@ type Plan struct {
 }
 
 type Selection struct {
+	Viewer        string
 	Trace         traceexport.Options
 	IncludePacket bool
 	Assets        []string
@@ -79,6 +80,19 @@ func (h hfDataset) Plan(raw []byte, selection Selection) (Plan, error) {
 	}
 	p := Plan{Version: 1, Sink: "hf", Format: "hf-sts", FormatVersion: 1, Destination: h.name, InputDigest: packet.Digest(raw), PacketDigest: packet.Digest(reviewed.Raw)}
 	p.add("traces", ".jsonl", "", "application/x-ndjson", trace)
+	if selection.Viewer != "" {
+		if selection.Viewer != "parquet" {
+			return Plan{}, fmt.Errorf("choose --viewer parquet for a Hugging Face Data Studio row")
+		}
+		data, err := viewerParquet(p.Files[0])
+		if err != nil {
+			return Plan{}, err
+		}
+		// A reviewed trace owns one viewer row. Same path with different writer
+		// bytes is a conflict, so future encoders cannot silently duplicate it.
+		p.addFile("viewer/"+strings.TrimPrefix(p.Files[0].Digest, "sha256:")+".parquet",
+			"", "application/vnd.apache.parquet", data, packet.Digest(data))
+	}
 	if selection.IncludePacket {
 		p.add("packets", ".beam.json", "", "application/json", reviewed.Raw)
 	}
@@ -116,5 +130,9 @@ func (h hfDataset) Plan(raw []byte, selection Selection) (Plan, error) {
 
 func (p *Plan) add(dir, suffix, name, mediaType string, data []byte) {
 	digest := packet.Digest(data)
-	p.Files = append(p.Files, File{Path: dir + "/" + strings.TrimPrefix(digest, "sha256:") + suffix, Name: name, MediaType: mediaType, Bytes: len(data), Digest: digest, data: data})
+	p.addFile(dir+"/"+strings.TrimPrefix(digest, "sha256:")+suffix, name, mediaType, data, digest)
+}
+
+func (p *Plan) addFile(remotePath, name, mediaType string, data []byte, digest string) {
+	p.Files = append(p.Files, File{Path: remotePath, Name: name, MediaType: mediaType, Bytes: len(data), Digest: digest, data: data})
 }

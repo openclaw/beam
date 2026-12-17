@@ -34,7 +34,7 @@ const usage = `Usage: beam COMMAND [options]
   beam convert FILE --packet-version 1       Prepare and preview an explicit v1 projection
   beam render FILE [--out FILE]              Render a packet as quoted Markdown
   beam export FILE --format hf [--out FILE]  Export reviewed text as Hugging Face JSONL (no upload)
-  beam sink plan FILE --to hf:OWNER/DATASET     Preview exact files and digests for publication
+  beam sink plan FILE --to hf:OWNER/DATASET     Preview exact files and digests (add --viewer parquet for Data Studio)
   beam sink publish FILE --to hf:OWNER/DATASET  Send reviewed artifacts to an existing private Dataset
   beam plan FILE --in HARNESS                 Preview destination behavior without opening or sending
   beam open FILE --in HARNESS                Open an independent copy or reviewed reference

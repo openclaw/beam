@@ -18,7 +18,7 @@ type options struct {
 	clean       clean.Options
 }
 
-const sinkOptions = "to expect-digest json include-packet asset lineage speaker-labels"
+const sinkOptions = "to expect-digest json include-packet asset lineage speaker-labels viewer"
 
 var optionsFor = map[string]string{
 	"sink plan": sinkOptions, "sink publish": sinkOptions + " expect-plan hf-python",

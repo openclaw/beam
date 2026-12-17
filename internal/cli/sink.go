@@ -28,7 +28,7 @@ func sinkCommand(ctx context.Context, cmd string, o options, in io.Reader) (any,
 	if err != nil {
 		return nil, err
 	}
-	plan, err := destination.Plan(raw, sink.Selection{Trace: opts, IncludePacket: o.values["include-packet"] != "", Assets: o.assets})
+	plan, err := destination.Plan(raw, sink.Selection{Trace: opts, Viewer: o.values["viewer"], IncludePacket: o.values["include-packet"] != "", Assets: o.assets})
 	if err != nil {
 		return nil, err
 	}
