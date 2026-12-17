@@ -7,7 +7,6 @@ import (
 
 	"github.com/openclaw/beam/internal/adapter"
 	"github.com/openclaw/beam/internal/clean"
-	"github.com/openclaw/beam/internal/packet"
 )
 
 func Run(protocol string, input io.Reader, output, diagnostics io.Writer, opts clean.Options) error {
@@ -26,7 +25,7 @@ func Run(protocol string, input io.Reader, output, diagnostics io.Writer, opts c
 	if err != nil {
 		return err
 	}
-	reviewed, err := packet.Marshal(p)
+	reviewed, err := report.Marshal(p)
 	if err != nil {
 		return err
 	}

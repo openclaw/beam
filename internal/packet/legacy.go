@@ -62,7 +62,7 @@ func V1Projection(p Packet) ([]byte, error) {
 	for _, i := range p.Items {
 		old.Items = append(old.Items, LegacyItem{Type: i.Type, Text: i.Text})
 	}
-	return marshalBounded(old, errors.New("v1 projection exceeds 56 KiB"))
+	return marshalBounded(old, MaxBytes, errors.New("v1 projection exceeds 56 KiB"))
 }
 
 // Projection changes only the reviewed wire version. A goal cannot disappear

@@ -42,11 +42,13 @@ type Candidate struct {
 
 type Options struct {
 	Compact        *CompactOptions
+	ReviewedBytes  int // exact current-version input size when repacking
 	OmitItems      []int
 	RedactLiterals []string
 }
 
 type Report struct {
+	compactBudget    int  // preferred wire size selected with the summary
 	CompactedItems   int  `json:"compactedItems,omitempty"`
 	Redactions       int  `json:"redactions"`
 	Omissions        int  `json:"omissions"`
@@ -163,34 +165,23 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 		}
 		p.Items = []packet.Item{{Type: "other", Text: "No shareable conversation messages were recorded; the saved goal is included separately."}}
 	}
+	p.Truncated = r.Truncated
 	if opts.Compact != nil {
-		p.Items, speakers, r.CompactedItems = compactItems(p.Items, speakers, *opts.Compact)
-		r.Truncated = r.Truncated || r.CompactedItems > 0
+		return compactPacket(p, speakers, opts, r)
 	}
 	if n := len(p.Items) - packet.MaxItems; n > 0 {
 		p.Items = p.Items[n:]
 		speakers = speakers[n:]
 		r.Truncated = true
 	}
-	// Assign packet-local aliases before measuring their encoded cost.
-	aliases := map[string]string{}
-	for i, s := range speakers {
-		if s != "" {
-			if aliases[s] == "" {
-				aliases[s] = "p" + strconv.Itoa(len(aliases)+1)
-			}
-			p.Items[i].Speaker = aliases[s]
-		}
-	}
+	assignSpeakers(p.Items, speakers)
 	p.Truncated = r.Truncated
 	if _, err := packet.Marshal(p); err == nil {
 		return p, r, nil
 	} else if err != packet.ErrTooLarge {
 		return packet.Packet{}, r, err
 	}
-	if opts.Compact != nil {
-		return packet.Packet{}, r, errors.New("compact selection exceeds packet byte limit; reduce head, tail, or summary size")
-	}
+
 	// Removing an older item only reduces the minimum wire size. Find the
 	// longest suffix the packet writer accepts with the truncation flag set.
 	p.Truncated = true
@@ -206,4 +197,17 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 		return packet.Packet{}, r, err
 	}
 	return p, r, nil
+}
+
+func assignSpeakers(items []packet.Item, speakers []string) {
+	// Assign packet-local aliases before measuring their encoded cost.
+	aliases := map[string]string{}
+	for i, s := range speakers {
+		if s != "" {
+			if aliases[s] == "" {
+				aliases[s] = "p" + strconv.Itoa(len(aliases)+1)
+			}
+			items[i].Speaker = aliases[s]
+		}
+	}
 }

@@ -21,6 +21,9 @@ func repack(reviewed packet.Reviewed, opts clean.Options) (packet.Packet, []byte
 	for _, i := range p.Items {
 		c.Items = append(c.Items, clean.Item{Type: i.Type, Text: i.Text, SpeakerID: i.Speaker})
 	}
+	if reviewed.WireVersion == p.Version {
+		opts.ReviewedBytes = len(reviewed.Raw)
+	}
 	cleaned, report, err := clean.Build(c, opts)
 	if err != nil {
 		return cleaned, nil, report, err
@@ -30,7 +33,7 @@ func repack(reviewed packet.Reviewed, opts clean.Options) (packet.Packet, []byte
 	if reviewed.WireVersion == cleaned.Version && reflect.DeepEqual(cleaned, p) {
 		return cleaned, reviewed.Raw, report, nil
 	}
-	wire, err := packet.Marshal(cleaned)
+	wire, err := report.Marshal(cleaned)
 	return cleaned, wire, report, err
 }
 
@@ -50,6 +53,6 @@ func stdinSelection(data []byte, opts clean.Options) (packet.Packet, []byte, cle
 	if err != nil {
 		return p, nil, report, err
 	}
-	wire, err := packet.Marshal(p)
+	wire, err := report.Marshal(p)
 	return p, wire, report, err
 }

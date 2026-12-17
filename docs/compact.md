@@ -27,7 +27,10 @@ so redacted text and omitted items cannot reappear in excerpts.
 
 The default summary limit is 3000 UTF-16 units (the same character accounting
 as packet limits). It is further reduced relative to the omitted text; small
-traces remain unchanged when adding a summary would not save space. Compacted
+traces remain unchanged when adding a summary would not save space. Beam compares
+the encoded packet bytes, including participant aliases and JSON escaping. When
+a source exceeds 200 items, Beam keeps the selected opening and closing turns
+and uses the summary to fit the item limit. Compacted
 packets are marked `truncated: true` and receipts report `compactedItems` as the
 number of middle items replaced. Existing partial-source status is preserved.
 Saved goals and source identity are retained separately, not summarized.
