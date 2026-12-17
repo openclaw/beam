@@ -21,9 +21,17 @@ Planning works offline. Publishing uses the official Python `huggingface_hub`
 SDK and the HF login available to that interpreter. Run `hf auth login` for
 the intended account. Beam selects the installed HF CLI's Python when it can identify it, or
 uses the platform's Python. Pass `--hf-python PATH` to select an interpreter with the
-SDK installed (tested with 1.17.0). The sink contacts the official HF endpoint.
+SDK installed. CI exercises 1.17.0 and 2.7.0 on Windows, macOS and Linux. The sink contacts the official HF endpoint.
 A Gateway or Cloudflare login applies to its own receiver. Beam checks private visibility under the HF account. Writing a new
 commit requires write access. An unchanged replay verifies read access and stored bytes.
+
+In PowerShell, capture the plan directly and pass its digest back to Beam.
+
+```powershell
+$plan = beam sink plan task.beam.json --to hf:OWNER/DATASET --json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw "Beam could not plan the publication" }
+beam sink publish task.beam.json --to hf:OWNER/DATASET --expect-plan $plan.result.planDigest --json
+```
 
 The plan always includes one `traces/<sha256>.jsonl` file. Use the same
 `--speaker-labels` and optional `--lineage compact.receipt.json` on both commands.
@@ -57,8 +65,9 @@ beam sink publish team.beam.zip --to hf:OWNER/DATASET \
 
 Only the selected members travel with the trace. A manifest links their names,
 types, paths and digests in the same commit. Sibling assets can be downloaded
-individually. For a Dataset with mixed file types, configure its data files to
-select `traces/*.jsonl` when using the trace viewer.
+individually. To get one session per row, merge the YAML from the [tested Dataset card](../conformance/hugging-face/README.md) into the Dataset’s root `README.md`. It selects `traces/*.jsonl` and declares the HF agent-trace columns. The sink leaves card ownership with the Dataset maintainer.
+
+With Datasets 5.2.0, automatic JSON inference can give each message its own row. The card selects the session reader explicitly. That release can label the top-level `harness` column as `pi` for STS sessions. Use `metadata.harness` or the original STS header for the producer (`beam`). [HF manual Dataset configuration](https://huggingface.co/docs/hub/datasets-manual-configuration)
 
 `--include-packet` publishes the exact original bytes. A v1 packet can contain
 legacy transport fields that the visible-conversation export drops. Review
@@ -95,15 +104,23 @@ See the [HF export guide](hugging-face.md) for the projection and
 
 ## Conformance
 
-The HTTP fixture runs the official Hub SDK through private visibility checks,
-conditional writes, replay, conflicts and commit-pinned downloads. To exercise
-the actual CLI with generated multiplayer content, including a historical goal,
-compacted middle, return speaker and selected attachment:
+The local HTTP fixture exercises private visibility, concurrent publishes,
+partial sync, replay and commit-pinned downloads with the official SDK.
+Pass the built binary to test publication, packet recovery and passive opening
+through the CLI. The test uses a temporary interpreter and a loopback Dataset.
+
+```sh
+python -I -B conformance/e2e/hf_sink_test.py --beam /path/to/beam
+```
+
+To inspect a generated multiplayer plan with a historical goal, compacted
+middle, returning speaker and selected attachment:
 
 ```sh
 python3 conformance/e2e/hf_sink_fixture.py --beam /path/to/beam --dataset OWNER/DATASET
 ```
 
+Add `--check-loader` with `datasets` and `teich` installed to exercise the Dataset card locally.
 Add `--publish` with an explicitly chosen private fixture Dataset and an
 interpreter with the SDK. The test checks publication, replay, downloads the
 exact packet and stages it through a passive adapter. Open its `viewerUrl` to

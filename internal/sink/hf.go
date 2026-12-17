@@ -34,26 +34,68 @@ func hfPython(selected string) string {
 	if selected != "" {
 		return selected
 	}
-	// A standalone hf installation can have its own Python and SDK outside PATH.
 	if hf, err := exec.LookPath("hf"); err == nil {
-		if runtime.GOOS == "windows" {
-			python := filepath.Join(filepath.Dir(hf), "python.exe")
-			if info, err := os.Stat(python); err == nil && info.Mode().IsRegular() {
-				return python
-			}
-		} else if f, err := os.Open(hf); err == nil {
-			defer f.Close()
-			first, _ := bufio.NewReader(io.LimitReader(f, 512)).ReadString('\n')
-			python, ok := strings.CutPrefix(strings.TrimSpace(first), "#!")
-			if ok && filepath.IsAbs(python) && strings.HasPrefix(filepath.Base(python), "python") {
-				return python
-			}
+		if python := launcherPython(hf); python != "" {
+			return python
 		}
 	}
 	if runtime.GOOS == "windows" {
 		return "python"
 	}
 	return "python3"
+}
+
+func launcherPython(hf string) string {
+	scripts, executable := "bin", "python"
+	if runtime.GOOS == "windows" {
+		scripts, executable = "Scripts", "python.exe"
+	} else if f, err := os.Open(hf); err == nil {
+		first, _ := bufio.NewReader(io.LimitReader(f, 512)).ReadString('\n')
+		f.Close()
+		python, ok := strings.CutPrefix(strings.TrimSpace(first), "#!")
+		if ok && filepath.IsAbs(python) && strings.HasPrefix(filepath.Base(python), "python") {
+			if path, err := exec.LookPath(python); err == nil {
+				return path
+			}
+		}
+	}
+
+	// pip emits a shell trampoline for paths with spaces. Resolve the launcher
+	// link, but keep the venv's Python symlink so it loads that venv's SDK.
+	if resolved, err := filepath.EvalSymlinks(hf); err == nil {
+		bin := filepath.Dir(resolved)
+		_, cfgErr := os.Stat(filepath.Join(filepath.Dir(bin), "pyvenv.cfg"))
+		if cfgErr == nil || runtime.GOOS == "windows" {
+			if python, err := exec.LookPath(filepath.Join(bin, executable)); err == nil {
+				return python
+			}
+		}
+	}
+
+	// The standalone installer can copy the launcher out of its venv.
+	// Consult that layout only for the installer's own exposed bin directory.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	bin := os.Getenv("HF_CLI_BIN_DIR")
+	if bin == "" {
+		bin = filepath.Join(home, ".local", "bin")
+	}
+	want, err := os.Stat(bin)
+	got, statErr := os.Stat(filepath.Dir(hf))
+	if err != nil || statErr != nil || !os.SameFile(want, got) {
+		return ""
+	}
+	root := filepath.Join(home, ".hf-cli")
+	if hfHome := os.Getenv("HF_HOME"); hfHome != "" {
+		if !filepath.IsAbs(hfHome) {
+			return ""
+		}
+		root = filepath.Join(hfHome, "cli")
+	}
+	python, _ := exec.LookPath(filepath.Join(root, "venv", scripts, executable))
+	return python
 }
 
 var revisionSyntax = regexp.MustCompile(`^[0-9a-f]{40}$`)

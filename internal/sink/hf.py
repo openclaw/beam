@@ -1,4 +1,5 @@
 """Embedded Hugging Face Dataset sink. stdin contains the plan then its exact files."""
+from contextlib import redirect_stdout
 import hashlib
 import json
 import os
@@ -21,50 +22,80 @@ def private_head(api, repo):
     return info.sha
 
 
-def verify(api, repo, revision, files):
-    # Stat at an immutable revision before downloading. Compare actual bytes;
-    # Hub blob IDs can be Git object IDs or refer to LFS content.
+def same_object(entry, data):
+    # Git blobs hash the object header and content. LFS/Xet-backed files can
+    # expose the content SHA-256 as LFS metadata; a Xet hash is a different ID.
+    if entry.lfs is not None:
+        return entry.lfs.sha256 == hashlib.sha256(data).hexdigest()
+    if entry.xet_hash or not re.fullmatch("[0-9a-f]{40}", entry.blob_id or ""):
+        return None
+    digest = hashlib.sha1(f"blob {len(data)}\0".encode(), usedforsecurity=False)
+    digest.update(data)
+    return digest.hexdigest() == entry.blob_id
+
+
+def check_bytes(filename, expected):
+    view = memoryview(expected)
+    with open(filename, "rb") as content:
+        for offset in range(0, len(view), 256 * 1024):
+            chunk = view[offset:offset + 256 * 1024]
+            if content.read(len(chunk)) != chunk:
+                raise SinkError("conflict")
+        if content.read(1):
+            raise SinkError("conflict")
+
+
+def verify(api, repo, revision, files, *, preflight=False):
     entries = api.get_paths_info(repo, list(files), revision=revision, repo_type="dataset")
     missing = set(files)
-    with tempfile.TemporaryDirectory(prefix="beam-hf-readback-") as cache:
+    for entry in entries:
+        if entry.path not in missing or getattr(entry, "size", None) != len(files[entry.path]):
+            raise SinkError("conflict")
+        missing.remove(entry.path)
+
+    with tempfile.TemporaryDirectory(prefix="beam-hf-") as cache:
         for entry in entries:
-            if entry.path not in missing or getattr(entry, "size", None) != len(files[entry.path]):
-                raise SinkError("conflict")
+            data = files[entry.path]
+            # For a partial plan the commit will receive a full byte readback.
+            # Compare supported object IDs here to avoid downloading it twice.
+            if preflight and missing:
+                matches = same_object(entry, data)
+                if matches is False:
+                    raise SinkError("conflict")
+                if matches is True:
+                    continue
             filename = api.hf_hub_download(repo, entry.path, revision=revision, repo_type="dataset",
                                            cache_dir=cache, force_download=True)
-            with open(filename, "rb") as content:
-                if content.read(len(files[entry.path]) + 1) != files[entry.path]:
-                    raise SinkError("conflict")
-            missing.remove(entry.path)
+            check_bytes(filename, data)
     return missing
 
 
 def confirm_write(api, repo, files, revision=None):
-    # Once a write was attempted, a failed read cannot establish that nothing
-    # was stored. Reconcile at the returned commit, or at a fresh private head.
+    # After a write attempt, an unavailable or inconsistent readback cannot
+    # establish whether the data landed. Never resubmit the write here.
     try:
         head = private_head(api, repo)
-        revision = revision or head
-        if not re.fullmatch("[0-9a-f]{40}", revision) or verify(api, repo, revision, files):
+        if revision is None:
+            revision = head
+        if not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{40}", revision):
+            raise SinkError("needs_reconciliation")
+        if verify(api, repo, revision, files):
             raise SinkError("needs_reconciliation")
         private_head(api, repo)
         return revision
-    except SinkError:
-        raise
     except Exception as exc:
         raise SinkError("needs_reconciliation") from exc
 
 
 def publish(api, repo, files, addition):
     parent = private_head(api, repo)
-    missing = verify(api, repo, parent, files)
+    missing = verify(api, repo, parent, files, preflight=True)
+    head = private_head(api, repo)
     if not missing:
-        private_head(api, repo)
         return {"revision": parent, "disposition": "unchanged"}
-    # Never create a destination. A concurrent writer must either have
-    # published these exact files or leave the operation for reconciliation.
-    if private_head(api, repo) != parent:
-        raise SinkError("needs_reconciliation")
+    if head != parent:
+        # Another publisher may have finished this plan during preflight.
+        return {"revision": confirm_write(api, repo, files, head), "disposition": "reconciled"}
     try:
         commit = api.create_commit(repo, repo_type="dataset", revision="main", parent_commit=parent,
                                    commit_message="Publish reviewed Beam artifacts",
@@ -72,9 +103,11 @@ def publish(api, repo, files, addition):
                                                for k, v in files.items() if k in missing])
     except Exception as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
-        if status in (401, 403, 404, 429) or (status is not None and status < 500 and status not in (409, 412)):
+        if status is not None and 400 <= status < 500 and status not in (408, 409, 412):
             raise
         return {"revision": confirm_write(api, repo, files), "disposition": "reconciled"}
+    if not commit.oid:
+        raise SinkError("needs_reconciliation")
     return {"revision": confirm_write(api, repo, files, commit.oid), "disposition": "published"}
 
 
@@ -100,7 +133,11 @@ def main():
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main()))
+        # SDK lazy imports can print diagnostics before raising ImportError.
+        # Reserve stdout for one machine-readable acknowledgement.
+        with redirect_stdout(sys.stderr):
+            result = main()
+        print(json.dumps(result))
     except ImportError:
         print(json.dumps({"error": "not_installed"}))
     except SinkError as exc:
