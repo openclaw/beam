@@ -137,6 +137,10 @@ replaced. See [Hugging Face export](docs/hugging-face.md) for review, compact vi
 metadata and private-upload examples, and [trace-lake design](docs/trace-lake.md)
 for the collection/storage boundary.
 
+To publish a reviewed snapshot, run `beam sink plan task.beam.json --to hf:OWNER/DATASET`
+and inspect the selected files. The [sink guide](docs/sinks.md) covers private Dataset
+publication, rich assets, replay and importing the original packet into OpenClaw.
+
 ## Other export destinations
 
 | Destination | Result |

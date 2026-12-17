@@ -2,7 +2,7 @@
 
 Beam exports a reviewed conversation as Hugging Face's
 [Session Trace Simple Format (STS-Format)](https://huggingface.co/docs/hub/session-traces-format).
-This is a local JSONL file, not an upload or a full execution trace.
+This command writes a local JSONL file. Use the [HF Dataset sink](sinks.md) to publish a reviewed trace.
 
 ## Export
 
@@ -99,8 +99,7 @@ readers.
 
 This exporter has local schema/CLI conformance tests. Those tests do not prove a
 live upload or viewer render. See [trace-lake design](trace-lake.md) for the
-separate collection, storage, indexing and evaluation layers. ATIF, Parquet,
-S3/HF upload and full-trace collection are not implemented by this command.
+separate collection, storage, indexing and evaluation layers. The HF Dataset sink handles remote delivery. ATIF, Parquet, S3 and full-trace collection remain separate design work.
 
 ## Multiplayer and compact lineage
 
