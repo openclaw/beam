@@ -25,6 +25,10 @@ def digest(path, algorithm="sha256"):
         return hashlib.file_digest(data, algorithm).digest()
 
 
+def npm_integrity(path):
+    return "sha512-" + base64.b64encode(digest(path, "sha512")).decode("ascii")
+
+
 @contextmanager
 def gzip_output(path):
     # A fixed gzip header keeps checkout paths and build times out of the digest.
@@ -111,7 +115,7 @@ def pack(dist, version, out):
             ])
             packages[f"{platform}-{arch}"] = {
                 "package": package_name, "archive": wrapper.name, "sha256": digest(wrapper).hex(),
-                "integrity": "sha512-" + base64.b64encode(digest(wrapper, "sha512")).decode("ascii"),
+                "integrity": npm_integrity(wrapper),
                 "executable": bin_path, "executableSha256": digest(binary).hex(),
             }
 
@@ -119,9 +123,29 @@ def pack(dist, version, out):
             archive = out / f"beam-clean_{version}_{go_os}_{go_arch}.gz"
             with cleaner.open("rb") as src, gzip_output(archive) as dest:
                 shutil.copyfileobj(src, dest)
+            cleaner_npm = out / f"beam-clean-npm-{platform}-{arch}-{version}.tgz"
+            cleaner_name = f"@openclaw/beam-clean-{platform}-{arch}"
+            cleaner_path = "bin/beam-clean" + (".exe" if go_os == "windows" else "")
+            metadata = {
+                "name": cleaner_name, "version": version,
+                "description": f"Offline Beam cleaner for {platform} {arch}, used by OpenClaw.",
+                "license": "MIT", "repository": {"type": "git", "url": "git+https://github.com/openclaw/beam.git"},
+                "os": [platform], "cpu": [arch], "bin": {"beam-clean": cleaner_path},
+                "files": ["bin", "LICENSE", "CLEANER-NOTICE.txt"],
+            }
+            tar_archive(cleaner_npm, [
+                ("package/package.json", (json.dumps(metadata, indent=2) + "\n").encode(), 0o644),
+                ("package/" + cleaner_path, cleaner, 0o755),
+                ("package/LICENSE", source / "LICENSE", 0o644),
+                ("package/CLEANER-NOTICE.txt", source / "CLEANER-NOTICE.txt", 0o644),
+            ])
             cleaners[f"{platform}-{arch}"] = {
                 "archive": archive.name, "bytes": archive.stat().st_size, "sha256": digest(archive).hex(),
                 "executableBytes": cleaner.stat().st_size, "executableSha256": digest(cleaner).hex(),
+                "npm": {
+                    "package": cleaner_name, "archive": cleaner_npm.name,
+                    "integrity": npm_integrity(cleaner_npm), "executable": cleaner_path,
+                },
             }
             print(f"{platform}-{arch}: {binary.stat().st_size} executable bytes, {native.stat().st_size} native archive bytes")
 
