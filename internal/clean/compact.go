@@ -107,9 +107,12 @@ func compactPacket(full packet.Packet, speakers []string, opts Options, report R
 			report.compactBudget = min(report.compactBudget, opts.ReviewedBytes)
 		}
 	}
+	if omitted == 0 {
+		report.compactBudget = opts.ReviewedBytes
+	}
 	raw, err := report.Marshal(candidate)
-	if report.compactBudget > 0 && (err == packet.ErrTooLarge || len(raw) >= report.compactBudget) {
-		report.compactBudget = 0
+	if omitted > 0 && report.compactBudget > 0 && (err == packet.ErrTooLarge || len(raw) >= report.compactBudget) {
+		report.compactBudget = opts.ReviewedBytes
 		return full, report, nil
 	}
 	if err == packet.ErrTooLarge {

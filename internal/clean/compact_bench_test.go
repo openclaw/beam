@@ -24,14 +24,15 @@ func BenchmarkCompactConversation(b *testing.B) {
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			var p packet.Packet
+			var report Report
 			var raw []byte
 			var err error
 			for b.Loop() {
-				p, _, err = Build(c, tc.opts)
+				p, report, err = Build(c, tc.opts)
 				if err != nil {
 					b.Fatal(err)
 				}
-				raw, err = packet.Marshal(p)
+				raw, err = report.Marshal(p)
 				if err != nil {
 					b.Fatal(err)
 				}

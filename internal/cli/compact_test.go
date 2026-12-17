@@ -99,6 +99,25 @@ func TestCompactMeasuresTheActualWire(t *testing.T) {
 	}
 }
 
+func TestCompactKeepsReviewedSizeWhenOnlyCleaningChangesThePacket(t *testing.T) {
+	for _, tail := range []int{1, 0} {
+		p, err := packet.Parse(compactInput(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Items = []packet.Item{{Type: "userMessage", Text: strings.Repeat("<", 4500) + " "}, {Type: "other", Text: "short"}}
+		raw, err := packet.MarshalForSize(p, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := runBundleCLI(t, string(raw), "compact", "-", "--head", "1", "--tail", fmt.Sprint(tail))
+		cleaned, err := packet.Parse(got)
+		if err != nil || len(got) > len(raw) || cleaned.Truncated || cleaned.Items[0].Text != strings.TrimSpace(p.Items[0].Text) {
+			t.Fatalf("cleaning expanded or lost retained content: %d -> %d, %v", len(raw), len(got), err)
+		}
+	}
+}
+
 func TestCompactInvalidOptionsPreserveOutput(t *testing.T) {
 	raw := compactInput(t)
 	dir := t.TempDir()
