@@ -56,6 +56,7 @@ jobs:
           done
           if [ "$RUNNER_OS" = Linux ]; then
             "$py" -m pip install --disable-pip-version-check datasets==5.2.0 teich==0.3.8
+            "$py" -I -B conformance/e2e/hf_sink_test.py --beam "$binary" --check-viewer HFSinkTest.test_native_cli_round_trip
             "$py" -I -B conformance/e2e/hf_sink_fixture.py --beam "$binary" --dataset fixture/reviews --check-loader
           fi
   schema:

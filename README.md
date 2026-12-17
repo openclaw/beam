@@ -36,7 +36,7 @@ For a session saved by acpx 0.22.0, run `beam list --from acpx:PROFILE` in the p
 Use Go 1.25 or newer.
 
 ```sh
-go install github.com/openclaw/beam/cmd/beam@v0.2.0
+go install github.com/openclaw/beam/cmd/beam@latest
 beam --version
 ```
 
@@ -58,26 +58,28 @@ openclaw gateway restart
 ```sh
 beam list --from acpx:opencode
 beam pack --from acpx:opencode --session SESSION_ID --out task.beam.json
-beam convert task.beam.json --packet-version 1 --out task.v1.json
-beam inspect task.v1.json
+beam inspect task.beam.json
 ```
 
-[OpenClaw 2026.11.10](https://github.com/openclaw/openclaw/blob/v2026.11.10/extensions/beam/index.ts) accepts v1 packets. Read the converted messages, set `BEAM_AUTH_TOKEN` to your Gateway bearer with publishing access, and replace the host below. Open the `url` in the receipt to read the snapshot. Sharing starts no model turn.
+Read the reviewed messages and set `BEAM_AUTH_TOKEN` to your Gateway credential with publishing access. The [OpenClaw 2026.12.13 v2 receiver](https://github.com/openclaw/openclaw/blob/v2026.12.13/extensions/beam/index.ts) accepts the Gateway base URL:
 
 ```sh
-beam share task.v1.json --to https://gateway.example/api/v1/beam/sessions
+beam share task.beam.json --to https://gateway.example
 ```
 
+Open the receipt URL to read the snapshot in OpenClaw. A reader with access can use the second link with `beam pull`. Sharing starts no model turn. See the [receiver guide](docs/standalone-beam.md#operator-experience) for release and explicit continuation.
+
 <details>
-<summary>Cloudflare Access and v2 Gateways</summary>
+<summary>Cloudflare Access and older v1 Gateways</summary>
 
 Behind Cloudflare Access, add `--cloudflare-login` for interactive login through `cloudflared`. For automation, use `BEAM_ACCESS_TOKEN` or the pair `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` alongside the Gateway credential.
 
-With the [v2 receiver](https://github.com/openclaw/openclaw/commit/7071b82bac28e93782cb56ba4559aaab0bebe049), inspect the original packet and share it to the base URL. The first link opens the snapshot in OpenClaw. A reader with access can use the second link with `beam pull`. See the [receiver guide](docs/standalone-beam.md#operator-experience) for release and explicit continuation.
+[OpenClaw 2026.11.10](https://github.com/openclaw/openclaw/blob/v2026.11.10/extensions/beam/index.ts) accepts v1 packets. Convert a compatible packet, inspect the projection and send it to the v1 endpoint:
 
 ```sh
-beam inspect task.beam.json
-beam share task.beam.json --to https://gateway.example
+beam convert task.beam.json --packet-version 1 --out task.v1.json
+beam inspect task.v1.json
+beam share task.v1.json --to https://gateway.example/api/v1/beam/sessions
 ```
 
 </details>
@@ -138,7 +140,8 @@ metadata and private-upload examples, and [trace-lake design](docs/trace-lake.md
 for the collection/storage boundary.
 
 To publish a reviewed snapshot, run `beam sink plan task.beam.json --to hf:OWNER/DATASET`
-and inspect the selected files. The [sink guide](docs/sinks.md) covers private Dataset
+and inspect the selected files. Add `--viewer parquet` on both plan and publish to
+include a private Data Studio row. The [sink guide](docs/sinks.md) covers private Dataset
 publication, rich assets, replay and importing the original packet into OpenClaw.
 
 ## Other export destinations

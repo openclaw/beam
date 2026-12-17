@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-def exercise(beam, repo, publish, *, hf_python=sys.executable, api=None, check_loader=False):
+def exercise(beam, repo, publish, *, hf_python=sys.executable, api=None, check_loader=False, viewer=None, session_id="ab"*16):
     def run(*args, raw=None):
         proc = subprocess.run([beam, *map(str, args)], input=raw, stdout=subprocess.PIPE)
         if proc.returncode and "--json" in args:
@@ -32,7 +32,7 @@ def exercise(beam, repo, publish, *, hf_python=sys.executable, api=None, check_l
         items.extend({"type": "agentMessage", "text": f"synthetic middle {i} " * 25} for i in range(10))
         items.extend([{"type": "userMessage", "speaker": "p1", "text": "back again\u0085after newline"},
                       {"type": "agentMessage", "text": "fixture complete"}])
-        source.write_text(json.dumps({"version": 3, "beamId": "ab"*16, "source": "file",
+        source.write_text(json.dumps({"version": 3, "beamId": session_id, "source": "file",
             "updatedAt": "2026-01-01T00:00:00Z", "completed": True, "title": "Beam multiplayer sink fixture",
             "goal": {"objective": "Review the synthetic handoff", "status": "paused", "tokensUsed": 1},
             "items": items}, ensure_ascii=False), encoding="utf-8")
@@ -66,9 +66,11 @@ def exercise(beam, repo, publish, *, hf_python=sys.executable, api=None, check_l
         asset.write_bytes(b"%PDF-1.4\r\n%\xff\x00\x1a\r\n%%EOF\n")
         run("bundle", "create", compact, "--attach", asset, "--out", archive)
         args = [archive, "--to", "hf:"+repo, *display, "--include-packet", "--asset", "assets/01.pdf"]
+        if viewer:
+            args += ["--viewer", viewer]
         plan = result("sink", "plan", *args)
         files = plan["files"]
-        assert len(files) == 4 and files[0]["digest"] == "sha256:"+hashlib.sha256(trace).hexdigest()
+        assert len(files) == (5 if viewer else 4) and files[0]["digest"] == "sha256:"+hashlib.sha256(trace).hexdigest()
         if not publish:
             return {"planDigest": plan["planDigest"], "files": len(files), "hosted": False}
         from huggingface_hub import HfApi
@@ -78,7 +80,8 @@ def exercise(beam, repo, publish, *, hf_python=sys.executable, api=None, check_l
         assert replay["disposition"] == "unchanged" and replay["planDigest"] == receipt["planDigest"]
         if api is None:
             api = HfApi(endpoint="https://huggingface.co", token=True)
-        recovered = api.hf_hub_download(repo, files[1]["path"], repo_type="dataset",
+        packet_path = next(f["path"] for f in files if f["path"].startswith("packets/"))
+        recovered = api.hf_hub_download(repo, packet_path, repo_type="dataset",
             revision=receipt["revision"], cache_dir=str(root / "download"))
         assert Path(recovered).read_bytes() == compact.read_bytes()
         run("open", recovered, "--in", "file", "--mode", "stage", "--out", root/"reference.md",
@@ -92,5 +95,8 @@ if __name__ == "__main__":
     parser.add_argument("--dataset", required=True, help="owner/name")
     parser.add_argument("--publish", action="store_true", help="publish only the generated fixture")
     parser.add_argument("--check-loader", action="store_true", help="load the exported trace with HF Datasets and teich")
+    parser.add_argument("--viewer", choices=["parquet"], help="publish one native viewer row with the trace")
+    parser.add_argument("--session-id", default="ab"*16, help="synthetic Beam session ID (32 hex digits)")
     args = parser.parse_args()
-    print(json.dumps(exercise(args.beam, args.dataset, args.publish, check_loader=args.check_loader)))
+    print(json.dumps(exercise(args.beam, args.dataset, args.publish, check_loader=args.check_loader,
+                              viewer=args.viewer, session_id=args.session_id)))

@@ -8,7 +8,7 @@ read_when:
 
 # Standalone Beam and OpenClaw session portability
 
-**Status.** Beam v0.2.0 ships packet review, destination planning, adapter tests, and portable asset bundles. OpenClaw main at `7071b82bac28` includes the bundled v2 receiver, caller-scoped catalog routes, continuation journal, and managed source mirroring. The separately tagged OpenClaw 2026.11.8 registers the v1 endpoint. The original design baseline was OpenClaw `b9ef0d7fca28` and agent-skills `1fa548f4ad81`. [Standalone release](https://github.com/openclaw/beam/releases/latest) · [Integrated receiver](https://github.com/openclaw/openclaw/blob/7071b82bac28e93782cb56ba4559aaab0bebe049/extensions/beam/index.ts) · [Tagged v1 receiver](https://github.com/openclaw/openclaw/blob/v2026.11.8/extensions/beam/index.ts) · [Tested harnesses](https://openclaw.github.io/beam/#support)
+**Status.** Beam v0.2.0 introduced packet review, destination planning, adapter tests, and portable asset bundles. OpenClaw 2026.12.13 includes the bundled v2 receiver, caller-scoped catalog routes, continuation journal, and managed source mirroring. The separately tagged OpenClaw 2026.11.8 registers the v1 endpoint. The original design baseline was OpenClaw `b9ef0d7fca28` and agent-skills `1fa548f4ad81`. [Standalone release](https://github.com/openclaw/beam/releases/latest) · [Tagged v2 receiver](https://github.com/openclaw/openclaw/blob/v2026.12.13/extensions/beam/index.ts) · [Tagged v1 receiver](https://github.com/openclaw/openclaw/blob/v2026.11.8/extensions/beam/index.ts) · [Tested harnesses](https://openclaw.github.io/beam/#support)
 
 ## Operator experience
 
@@ -79,7 +79,7 @@ integrations/                 target-native hook/SDK bridges and compatibility s
 site/                         one static page and links to release artifacts
 ```
 
-Beam publishes CLI archives for macOS, Linux, and Windows on x64 and arm64. The release includes `SHA256SUMS`, platform cleaner executables, and manifests. The version tag pins the schemas and generated TypeScript packet validator consumed by the connector. Target-native helpers ship with their adapters. [Native downloads and checksums](https://github.com/openclaw/beam/releases/latest) · [v0.2.0 schemas](https://github.com/openclaw/beam/tree/v0.2.0/schema)
+Beam publishes CLI archives for macOS, Linux, and Windows on x64 and arm64. The release includes `SHA256SUMS`, platform cleaner executables, and manifests. The version tag pins the schemas and generated TypeScript packet validator consumed by the connector. Target-native helpers ship with their adapters. [Native downloads and checksums](https://github.com/openclaw/beam/releases/latest) · [Schemas at this revision](../schema)
 
 The bundled connector uses its installed packet validator for receipt and viewing. On supported OpenClaw platforms, the package includes the matching native cleaner for outbound cleaning and mirroring. The plugin verifies its platform asset before executing it. Source-only or unsupported platforms can still receive and should report the exact missing outbound capability. An official catalog listing alone cannot satisfy one-command enablement because the [enable lifecycle](https://github.com/openclaw/openclaw/blob/b9ef0d7fca28cfea8dec4472d4527d98c40d7ba2/src/plugins/management-mutations.ts#L342-L349) looks up an installed plugin.
 
@@ -281,7 +281,7 @@ Evidence for these adapter choices:
 
 ## Receiver HTTP contract
 
-A remote receiver is optional. The client negotiates the v2 operations available to its authenticated caller. OpenClaw main implements snapshot publication, conditional reads, publisher release, destination resolution, continuation and recovery of the caller’s send receipt. It retains the v1 write endpoint at `/api/v1/beam/sessions`. [Receiver routes](https://github.com/openclaw/openclaw/blob/7071b82bac28e93782cb56ba4559aaab0bebe049/extensions/beam/src/http-v2.ts)
+A remote receiver is optional. The client negotiates the v2 operations available to its authenticated caller. OpenClaw 2026.12.13 implements snapshot publication, conditional reads, publisher release, destination resolution, continuation and recovery of the caller’s send receipt. It retains the v1 write endpoint at `/api/v1/beam/sessions`. [Receiver routes](https://github.com/openclaw/openclaw/blob/v2026.12.13/extensions/beam/src/http-v2.ts)
 
 | Method and relative path                                  | Request and receipt                                                                                                                                                                                                                                                                          |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
