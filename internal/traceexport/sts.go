@@ -118,5 +118,11 @@ func Marshal(reviewed packet.Reviewed, opts Options) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return buf.Bytes(), nil
+	// HF Datasets splits decoded text into lines. Escape NEXT LINE inside
+	// JSON strings so that this Unicode character survives as reviewed text.
+	raw := buf.Bytes()
+	if bytes.Contains(raw, []byte("\u0085")) {
+		raw = bytes.ReplaceAll(raw, []byte("\u0085"), []byte(`\u0085`))
+	}
+	return raw, nil
 }

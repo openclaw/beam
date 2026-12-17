@@ -178,3 +178,14 @@ func TestSTSDoesNotSilentlyCleanOrCompact(t *testing.T) {
 		t.Fatal("export changed reviewed selection")
 	}
 }
+
+func TestSTSUnicodeLineBoundaries(t *testing.T) {
+	p := fixture()
+	content := "literal " + `\u0085` + " and separators \u0085\u2028\u2029\r\n🦊"
+	p.Title, p.Items[0].Text = content, content
+	raw := exportReviewed(t, encode(t, p))
+	header, messages := decode(t, raw)
+	if bytes.Contains(raw, []byte("\u0085")) || header.Name != content || messages[1].Message.Content != content {
+		t.Fatal("Unicode separators split a record or changed the reviewed text")
+	}
+}
