@@ -33,7 +33,10 @@ revision before returning success. Identical replays reuse the files. A mismatch
 produces a conflict. On a lost reply, retry the same reviewed plan.
 
 The receipt includes the file list, revision, disposition, revision-pinned
-trace URL and Dataset viewer URL. Data Studio may need time to index a commit.
+trace URL and Dataset viewer URL. HF enables the private Dataset Viewer for
+PRO users and Team or Enterprise organizations. A Dataset owner can also disable
+the viewer. The revision-pinned file URL and HF download work independently of
+Data Studio indexing. [HF private viewer requirements](https://huggingface.co/docs/hub/datasets-viewer-configure#private-datasets)
 Open the viewer and select the trace to check rendering. A commit receipt proves
 storage and byte readback. It cannot guarantee how a viewer renders an item or
 how the owner will configure repository visibility later.
