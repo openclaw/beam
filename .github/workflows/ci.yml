@@ -32,15 +32,12 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
-      - name: Check HF Dataset sink with the official SDK
-        if: runner.os == 'Linux'
-        run: |
-          python3 -m venv "$RUNNER_TEMP/hf-sink"
-          "$RUNNER_TEMP/hf-sink/bin/pip" install --disable-pip-version-check huggingface_hub==1.17.0
-          "$RUNNER_TEMP/hf-sink/bin/python" -I -B conformance/e2e/hf_sink_test.py
       - run: go vet ./...
       - run: go test ./...
-      - name: Exercise the installed CLI
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Exercise the installed CLI and HF Dataset sink
         shell: bash
         run: |
           binary="$RUNNER_TEMP/beam"
@@ -49,8 +46,17 @@ jobs:
           "$binary" --version
           "$binary" inspect conformance/packet/example.beam.json
           "$binary" doctor --json
+          sdk="$(dirname "$binary")/HF SDK"
+          python -m venv "$sdk"
+          py="$sdk/bin/python"
+          if [ "$RUNNER_OS" = Windows ]; then py="$sdk/Scripts/python.exe"; fi
+          for version in 1.17.0 2.7.0; do
+            "$py" -m pip install --disable-pip-version-check "huggingface_hub==$version"
+            "$py" -I -B conformance/e2e/hf_sink_test.py --beam "$binary"
+          done
           if [ "$RUNNER_OS" = Linux ]; then
-            python3 -I -B conformance/e2e/hf_sink_fixture.py --beam "$binary" --dataset fixture/reviews
+            "$py" -m pip install --disable-pip-version-check datasets==5.2.0 teich==0.3.8
+            "$py" -I -B conformance/e2e/hf_sink_fixture.py --beam "$binary" --dataset fixture/reviews --check-loader
           fi
   schema:
     runs-on: ubuntu-latest

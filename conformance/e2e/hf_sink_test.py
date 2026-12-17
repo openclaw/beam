@@ -1,13 +1,21 @@
 """Exercise the official Hub SDK against a private Dataset HTTP fixture."""
+import argparse
 import base64
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
+import os
+import subprocess
+import sys
+import tempfile
+import venv
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from huggingface_hub import CommitOperationAdd, HfApi
@@ -15,6 +23,10 @@ from huggingface_hub import CommitOperationAdd, HfApi
 spec = importlib.util.spec_from_file_location("beam_hf", Path(__file__).resolve().parents[2] / "internal/sink/hf.py")
 sink = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sink)
+fixture_spec = importlib.util.spec_from_file_location("fixture", Path(__file__).with_name("hf_sink_fixture.py"))
+fixture = importlib.util.module_from_spec(fixture_spec)
+fixture_spec.loader.exec_module(fixture)
+BEAM = None
 REPO = "fixture/reviews"
 ORIGINAL, PUBLISHED, LATER = "1" * 40, "2" * 40, "3" * 40
 
@@ -86,38 +98,45 @@ class Dataset(BaseHTTPRequestHandler):
             self.reply(200, {"files": [{"path": f["path"], "uploadMode": "regular", "shouldIgnore": False}
                                        for f in json.loads(data)["files"]]})
         elif url == prefix + "/commit/main":
-            header, *adds = map(json.loads, data.splitlines())
-            if header["value"]["parentCommit"] != state["head"]:
-                self.reply(412, {})
-                return
-            files = dict(state["snapshots"][state["head"]])
-            for operation in adds:
-                f = operation["value"]
-                files[f["path"]] = base64.b64decode(f["content"])
-                state["added"].append(f["path"])
-            state["commits"] += 1
-            state["head"] = PUBLISHED
-            state["snapshots"][PUBLISHED] = files
-            if state.get("advance_after_commit"):
-                state["head"] = LATER
-                state["snapshots"][LATER] = {}
-            if state.get("public_after_commit"):
-                state["private"] = False
-            if state.get("corrupt_after_commit"):
-                files["assets/picture.png"] = b"wrong!!"
-            if status := state.pop("lost_ack", None):
-                self.reply(status, {"error": "commit acknowledgement unavailable"})
-            else:
-                self.reply(200, {"commitOid": PUBLISHED, "commitUrl": self.server.origin + "/datasets/"+REPO+"/commit/"+PUBLISHED})
+            barrier = state.get("commit_barrier")
+            if barrier:
+                barrier.wait(timeout=10)
+            with state["commit_lock"]:
+                self.commit(state, data)
         else:
             self.reply(404, {})
+
+    def commit(self, state, data):
+        header, *adds = map(json.loads, data.splitlines())
+        if header["value"]["parentCommit"] != state["head"]:
+            self.reply(412, {})
+            return
+        files = dict(state["snapshots"][state["head"]])
+        for operation in adds:
+            f = operation["value"]
+            files[f["path"]] = base64.b64decode(f["content"])
+            state["added"].append(f["path"])
+        state["commits"] += 1
+        state["head"] = PUBLISHED
+        state["snapshots"][PUBLISHED] = files
+        if state.get("advance_after_commit"):
+            state["head"] = LATER
+            state["snapshots"][LATER] = {}
+        if state.get("public_after_commit"):
+            state["private"] = False
+        if state.get("corrupt_after_commit"):
+            files["assets/picture.png"] = b"wrong!!"
+        if status := state.pop("lost_ack", None):
+            self.reply(status, {"error": "commit acknowledgement unavailable"})
+        else:
+            self.reply(200, {"commitOid": PUBLISHED, "commitUrl": self.server.origin + "/datasets/"+REPO+"/commit/"+PUBLISHED})
 
 
 class HFSinkTest(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Dataset)
         self.state = {"head": ORIGINAL, "private": True, "snapshots": {ORIGINAL: {}},
-                      "commits": 0, "head_reads": 0, "added": [], "resolves": Counter()}
+                      "commits": 0, "head_reads": 0, "added": [], "resolves": Counter(), "commit_lock": threading.Lock()}
         self.server.state = self.state
         self.server.origin = "http://127.0.0.1:%s" % self.server.server_port
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -129,6 +148,52 @@ class HFSinkTest(unittest.TestCase):
 
     def publish(self):
         return sink.publish(self.api, REPO, self.files, CommitOperationAdd)
+
+    def test_native_cli_round_trip(self):
+        if not BEAM:
+            self.skipTest("pass --beam to exercise the installed binary")
+        with tempfile.TemporaryDirectory(prefix="beam-sdk-") as tmp:
+            root = Path(tmp)
+            env = root / "SDK with spaces"
+            venv.EnvBuilder(with_pip=False).create(env)
+            python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            site = Path(subprocess.check_output(
+                [python, "-I", "-c", "import sys, sysconfig; sys.stdout.buffer.write(sysconfig.get_path('purelib').encode('utf-8'))"],
+                encoding="utf-8").strip())
+            # Only the child interpreter uses the fixture origin. It runs Beam's
+            # embedded helper and the real SDK with a synthetic login.
+            deps = [path for path in sys.path if Path(path).name in ("site-packages", "dist-packages")]
+            (site / "sdk.pth").write_text("\n".join([*deps, "import beam_fixture_api", ""]), encoding="utf-8")
+            shim = f"""import huggingface_hub
+class FixtureApi(huggingface_hub.HfApi):
+    def __init__(self, *, endpoint, token):
+        assert endpoint == "https://huggingface.co" and token is True
+        super().__init__(endpoint={self.server.origin!r}, token="fixture-token")
+huggingface_hub.HfApi = FixtureApi
+"""
+            (site / "beam_fixture_api.py").write_text(shim, encoding="utf-8")
+            with patch.dict(os.environ, {"HF_ENDPOINT": "https://huggingface.co", "HF_TOKEN": "fixture-token",
+                                         "HF_HOME": str(root / "hf-home")}):
+                subprocess.run([python, "-I", "-B", "-c",
+                                "from huggingface_hub import HfApi; "
+                                "assert HfApi(endpoint='https://huggingface.co', token=True).endpoint == " +
+                                repr(self.server.origin)], check=True)
+                receipt = fixture.exercise(BEAM, REPO, True, hf_python=python, api=self.api)
+            self.assertEqual(receipt["disposition"], "published")
+            self.assertEqual(receipt["revision"], PUBLISHED)
+            self.assertEqual(self.state["commits"], 1)
+            self.assertEqual(len(self.state["added"]), 4)
+
+            # A broken SDK install can print a diagnostic before raising.
+            (site / "beam_fixture_api.py").unlink()
+            (site / "sdk.pth").unlink()
+            (site / "huggingface_hub.py").write_text(
+                "print('SDK diagnostic')\nraise ImportError('missing dependency')\n", encoding="utf-8")
+            sample = Path(__file__).resolve().parents[1] / "packet/example.beam.json"
+            error = subprocess.run([BEAM, "sink", "publish", str(sample), "--to", "hf:" + REPO,
+                                    "--hf-python", str(python), "--json"], capture_output=True)
+            self.assertEqual(json.loads(error.stdout)["error"]["code"], "not_installed")
+            self.assertEqual(error.returncode, 3)
 
     def test_commit_readback_and_replay(self):
         self.assertEqual(self.publish(), {"revision": PUBLISHED, "disposition": "published"})
@@ -194,6 +259,19 @@ class HFSinkTest(unittest.TestCase):
         self.assertEqual(exc.exception.code, "conflict")
         self.assertFalse(self.state["added"])
 
+    def test_two_publishers_race_for_the_same_parent(self):
+        self.state["commit_barrier"] = threading.Barrier(2)
+        def publish():
+            client = HfApi(endpoint=self.server.origin, token="fixture-token")
+            return sink.publish(client, REPO, self.files, CommitOperationAdd)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(publish) for _ in range(2)]
+            results = [future.result(timeout=20) for future in futures]
+        self.assertCountEqual([r["disposition"] for r in results], ["published", "reconciled"])
+        self.assertTrue(all(r["revision"] == PUBLISHED for r in results))
+        self.assertEqual(self.state["commits"], 1)
+        self.assertEqual(self.state["snapshots"][PUBLISHED], self.files)
+
     def test_concurrent_identical_publish(self):
         self.state["concurrent"] = dict(self.files)
         self.assertEqual(self.publish(), {"revision": LATER, "disposition": "reconciled"})
@@ -234,4 +312,8 @@ class HFSinkTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--beam")
+    opts, rest = parser.parse_known_args()
+    BEAM = opts.beam
+    unittest.main(argv=[sys.argv[0], *rest])
