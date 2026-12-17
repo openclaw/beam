@@ -37,7 +37,7 @@ func exportReviewed(t *testing.T, raw []byte) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Marshal(reviewed)
+	out, err := Marshal(reviewed, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

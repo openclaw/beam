@@ -36,7 +36,8 @@ func compactCommand(o options, reviewed packet.Reviewed, in io.Reader, out io.Wr
 	if err != nil {
 		return nil, err
 	}
-	result := map[string]any{"sourceDigest": packet.Digest(reviewed.Raw), "digest": packet.Digest(compacted), "bytes": len(compacted), "report": report}
+	transform := packet.Transform{Operation: "compact", Version: 1, InputDigest: packet.Digest(reviewed.Raw), OutputDigest: packet.Digest(compacted)}
+	result := map[string]any{"sourceDigest": transform.InputDigest, "digest": transform.OutputDigest, "bytes": len(compacted), "report": report, "transform": transform}
 	if dst != "" && dst != "-" {
 		if err := save(dst, compacted, out); err != nil {
 			return nil, err

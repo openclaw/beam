@@ -101,3 +101,20 @@ This exporter has local schema/CLI conformance tests. Those tests do not prove a
 live upload or viewer render. See [trace-lake design](trace-lake.md) for the
 separate collection, storage, indexing and evaluation layers. ATIF, Parquet,
 S3/HF upload and full-trace collection are not implemented by this command.
+
+## Multiplayer and compact lineage
+
+Use `--speaker-labels` to prefix attributed user turns with their packet-local
+aliases in the displayed text. A viewer can then distinguish two speakers even
+if it ignores the Beam header. Ordinary export keeps reviewed user text exact.
+
+To carry a compact operation into the export, save its machine receipt:
+
+```sh
+beam compact task.beam.json --out compact.beam.json --json > compact.receipt.json
+beam export compact.beam.json --format hf --lineage compact.receipt.json --speaker-labels --out compact.jsonl
+```
+
+The exported transform records the operation, version and input/output digests.
+Beam checks that the receipt matches the selected bytes. A no-op compact can
+have identical digests. Without a receipt, upstream ancestry is unknown.
