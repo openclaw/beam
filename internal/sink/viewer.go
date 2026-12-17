@@ -6,7 +6,6 @@ import (
 	"path"
 
 	"github.com/parquet-go/parquet-go"
-	"github.com/parquet-go/parquet-go/compress/snappy"
 )
 
 // These columns follow HF Datasets' agent trace features. JSON logical types
@@ -110,9 +109,10 @@ func viewerParquet(trace File) ([]byte, error) {
 
 	var buf bytes.Buffer
 	// A one-session shard has no useful min/max range for its transcript.
-	// Suppress those bounds to avoid duplicating long reviewed text.
+	// Suppress those bounds to avoid duplicating long reviewed text. Use plain
+	// pages because CPU-specific compression changes bytes at the same path.
 	w := parquet.NewWriter(&buf, parquet.SchemaOf(viewerSchema{}), parquet.CreatedBy("beam-viewer", "1", ""),
-		parquet.Compression(&snappy.Codec{}), parquet.KeyValueMetadata("huggingface", viewerFeatures),
+		parquet.Compression(&parquet.Uncompressed), parquet.KeyValueMetadata("huggingface", viewerFeatures),
 		parquet.DataPageStatistics(false), parquet.SkipPageBounds("trace"), parquet.SkipPageBounds("prompt"),
 		parquet.SkipPageBounds("metadata"), parquet.SkipPageBounds("messages", "list", "element"))
 	if _, err := w.WriteRows([]parquet.Row{values}); err != nil {

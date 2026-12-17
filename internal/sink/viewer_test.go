@@ -32,7 +32,7 @@ func TestViewerPlanBindsPortableBytes(t *testing.T) {
 	}
 	// Replays use this exact encoding across OSes and releases. A writer
 	// upgrade that changes this vector needs a compatibility decision.
-	if row.Digest != "sha256:586f2e864076a4ae3aee10174f9be177d64fc342b887eb2d72c487bfa354aa3a" ||
+	if row.Digest != "sha256:39f766aab8119c9d9d5c7b6cd876e9547ee0968821ff189770e998142dfad539" ||
 		row.Digest != packet.Digest(row.data) || row.Bytes != len(row.data) ||
 		manifest.Digest != plan.PlanDigest || !bytes.Contains(manifest.data, []byte(row.Digest)) {
 		t.Fatalf("viewer bytes or manifest changed: %s", row.Digest)

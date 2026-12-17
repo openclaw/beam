@@ -63,7 +63,7 @@ beam sink publish task.beam.json --to hf:OWNER/DATASET --viewer parquet \
   --expect-plan "$(jq -r .result.planDigest plan.json)" --json
 ```
 
-The native CLI generates the Parquet bytes offline. The trace digest names
+The native CLI generates the Parquet bytes offline and writes uncompressed pages for identical encodings across CPU architectures. The trace digest names
 `viewer/<trace-sha256>.parquet`, and the plan records a separate digest for
 the Parquet file itself. Beam commits the row, original STS and manifest
 together. The row preserves the exact JSONL in its trace column and the
