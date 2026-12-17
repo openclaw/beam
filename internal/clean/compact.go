@@ -1,7 +1,6 @@
 package clean
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -76,12 +75,53 @@ func compactItems(items []packet.Item, speakers []string, o CompactOptions) ([]p
 	ids = append(ids, speakers[:o.Head]...)
 	ids = append(ids, "")
 	ids = append(ids, speakers[len(speakers)-o.Tail:]...)
-	before, _ := json.Marshal(items)
-	after, _ := json.Marshal(out)
-	// Reserve more than the encoded truncated flag (17 bytes). Retained
-	// speaker aliases can only stay the same size or shrink after selection.
-	if len(after)+32 >= len(before) {
-		return items, speakers, 0
-	}
 	return out, ids, len(middle)
+}
+
+// Marshal encodes the cleaned packet with the same byte budget used to
+// select its summary. Ordinary and already-small encodings keep their bytes.
+func (r Report) Marshal(p packet.Packet) ([]byte, error) {
+	if r.compactBudget > 0 {
+		return packet.MarshalForSize(p, r.compactBudget-1)
+	}
+	return packet.Marshal(p)
+}
+
+func compactPacket(full packet.Packet, speakers []string, opts Options, report Report) (packet.Packet, Report, error) {
+	candidate := full
+	items, keptSpeakers, omitted := compactItems(full.Items, speakers, *opts.Compact)
+	candidate.Items = items
+	candidate.Truncated = full.Truncated || omitted > 0
+	assignSpeakers(candidate.Items, keptSpeakers)
+
+	// A source outside either wire limit must use the selected head and tail.
+	// Otherwise compare complete packets, including aliases and metadata.
+	if omitted > 0 && len(full.Items) <= packet.MaxItems {
+		assignSpeakers(full.Items, speakers)
+		baseline, err := packet.Marshal(full)
+		if err != nil && err != packet.ErrTooLarge {
+			return packet.Packet{}, report, err
+		}
+		report.compactBudget = len(baseline)
+		if report.compactBudget > 0 && opts.ReviewedBytes > 0 {
+			report.compactBudget = min(report.compactBudget, opts.ReviewedBytes)
+		}
+	}
+	if omitted == 0 {
+		report.compactBudget = opts.ReviewedBytes
+	}
+	raw, err := report.Marshal(candidate)
+	if omitted > 0 && report.compactBudget > 0 && (err == packet.ErrTooLarge || len(raw) >= report.compactBudget) {
+		report.compactBudget = opts.ReviewedBytes
+		return full, report, nil
+	}
+	if err == packet.ErrTooLarge {
+		err = errors.New("compact selection exceeds packet byte limit; reduce head, tail, or summary size")
+	}
+	if err != nil {
+		return packet.Packet{}, report, err
+	}
+	report.CompactedItems = omitted
+	report.Truncated = candidate.Truncated
+	return candidate, report, nil
 }

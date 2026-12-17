@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/openclaw/beam/internal/clean"
@@ -72,6 +73,48 @@ func TestCompactCLI(t *testing.T) {
 	}
 	if reply.Result.SourceDigest != packet.Digest(raw) || reply.Result.Report.CompactedItems != 22 {
 		t.Fatal("missing compact provenance", string(receipt))
+	}
+}
+
+func TestCompactMeasuresTheActualWire(t *testing.T) {
+	source, _ := packet.Parse(compactInput(t))
+	source.Items = []packet.Item{
+		{Type: "userMessage", Text: strings.Repeat("<", 4500), Speaker: "p1"},
+		{Type: "agentMessage", Text: strings.Repeat("word ", 1000)},
+		{Type: "userMessage", Text: strings.Repeat(">", 4500), Speaker: "p2"},
+	}
+	raw, err := packet.Marshal(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"compact", "-"}, {"pack", "--from", "file", "--session", "-", "--compact"}} {
+		got := runBundleCLI(t, string(raw), append(args, "--head", "1", "--tail", "1", "--summary-chars", "256")...)
+		p, err := packet.Parse(got)
+		if err != nil || len(got) >= len(raw) || len(p.Items) != 3 || !p.Truncated {
+			t.Fatalf("compacted %d bytes to %d: %v", len(raw), len(got), err)
+		}
+		if p.Items[0] != source.Items[0] || p.Items[1].Type != "other" || p.Items[2] != source.Items[2] {
+			t.Fatal("retained turn or speaker changed")
+		}
+	}
+}
+
+func TestCompactKeepsReviewedSizeWhenOnlyCleaningChangesThePacket(t *testing.T) {
+	for _, tail := range []int{1, 0} {
+		p, err := packet.Parse(compactInput(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Items = []packet.Item{{Type: "userMessage", Text: strings.Repeat("<", 4500) + " "}, {Type: "other", Text: "short"}}
+		raw, err := packet.MarshalForSize(p, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := runBundleCLI(t, string(raw), "compact", "-", "--head", "1", "--tail", fmt.Sprint(tail))
+		cleaned, err := packet.Parse(got)
+		if err != nil || len(got) > len(raw) || cleaned.Truncated || cleaned.Items[0].Text != strings.TrimSpace(p.Items[0].Text) {
+			t.Fatalf("cleaning expanded or lost retained content: %d -> %d, %v", len(raw), len(got), err)
+		}
 	}
 }
 

@@ -53,6 +53,20 @@ func TestCompactKeepsHeadTailBeforeAutomaticTruncation(t *testing.T) {
 	}
 }
 
+func TestCompactKeepsOpeningAtItemLimit(t *testing.T) {
+	c := candidate()
+	for i := range packet.MaxItems + 1 {
+		c.Items = append(c.Items, Item{Type: "userMessage", Text: fmt.Sprint(i)})
+	}
+	p, r, err := Build(c, Options{Compact: &CompactOptions{100, 99, 256}})
+	if err != nil || len(p.Items) != 200 || r.CompactedItems != 2 {
+		t.Fatalf("unexpected compact result: %v, %+v", err, r)
+	}
+	if p.Items[0].Text != "0" || p.Items[99].Text != "99" || p.Items[100].Type != "other" || p.Items[101].Text != "102" || p.Items[199].Text != "200" {
+		t.Fatal("compaction dropped a requested opening or closing turn")
+	}
+}
+
 func TestCompactCleansBeforeSummarizing(t *testing.T) {
 	c := compactFixture(20)
 	for i := range c.Items {

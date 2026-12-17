@@ -81,7 +81,12 @@ def smoke(assets, version, go_os, go_arch):
         for exe in (cli, cleaner):
             if run(exe, "--version").stdout.decode().strip() != version:
                 raise ValueError("wrong version in release binary")
-        run(cli, "inspect", str(fixtures / "example.beam.json"))
+        example = str(fixtures / "example.beam.json")
+        run(cli, "inspect", example)
+        plan = json.loads(run(cli, "sink", "plan", example, "--to", "hf:fixture/reviews", "--viewer", "parquet", "--json").stdout)
+        viewer, = [f for f in plan["result"]["files"] if f["path"].startswith("viewer/")]
+        if viewer["digest"] != "sha256:39f766aab8119c9d9d5c7b6cd876e9547ee0968821ff189770e998142dfad539":
+            raise ValueError("packaged CLI changed the portable viewer bytes")
         json.loads(run(cli, "doctor", "--json").stdout)
         good = (fixtures / "read.json").read_bytes()
         for protocol, data in (("1", good), ("1", b"{}"), ("1", b" " * (4 * 1024 * 1024 + 1)), ("2", good)):

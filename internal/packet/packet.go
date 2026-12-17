@@ -221,16 +221,22 @@ var compactEscapes = strings.NewReplacer(
 var ErrTooLarge = errors.New("packet exceeds 56 KiB")
 
 func Marshal(p Packet) ([]byte, error) {
+	return MarshalForSize(p, MaxBytes)
+}
+
+// MarshalForSize keeps the usual wire encoding while it fits the preferred
+// size. Standalone JSON can spell HTML-sensitive characters literally when
+// escaping would undo a reduction. The hard packet limit always applies.
+func MarshalForSize(p Packet, preferred int) ([]byte, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
-	return marshalBounded(p, ErrTooLarge)
+	return marshalBounded(p, preferred, ErrTooLarge)
 }
 
-func marshalBounded(value any, sizeError error) ([]byte, error) {
+func marshalBounded(value any, preferred int, sizeError error) ([]byte, error) {
 	b, err := json.Marshal(value)
-	if len(b) > MaxBytes {
-		// Keep every previously valid encoding byte-identical for reviewed digests.
+	if len(b) > min(preferred, MaxBytes) {
 		b = []byte(compactEscapes.Replace(string(b)))
 		if len(b) > MaxBytes {
 			return nil, sizeError

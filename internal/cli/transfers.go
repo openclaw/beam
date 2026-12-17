@@ -181,7 +181,7 @@ func (a App) pack(ctx context.Context, reg Registry, o options, in io.Reader) (p
 	if err != nil {
 		return p, nil, report, err
 	}
-	data, err := packet.Marshal(p)
+	data, err := report.Marshal(p)
 	return p, data, report, err
 }
 
