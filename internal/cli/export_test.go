@@ -19,7 +19,7 @@ func TestExportHFCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := traceexport.Marshal(reviewed)
+	want, err := traceexport.Marshal(reviewed, traceexport.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,5 +168,40 @@ func TestExportCompactRemainsExplicit(t *testing.T) {
 		if header.Beam.Truncated != p.Truncated || header.Beam.SourceDigest != packet.Digest(input) {
 			t.Fatal("lost compact provenance")
 		}
+	}
+}
+
+func TestHFLabelsAndCompactLineage(t *testing.T) {
+	raw := []byte(`{"version":2,"beamId":"0123456789abcdef0123456789abcdef","source":"file","title":"team","updatedAt":"2025-12-01T12:00:00Z","completed":false,"items":[{"type":"userMessage","text":"same","speaker":"p1"},{"type":"userMessage","text":"same","speaker":"p2"},{"type":"userMessage","text":"café","speaker":"p1"}]}`)
+	dir := t.TempDir()
+	compacted := filepath.Join(dir, "compact.json")
+	receipt := runBundleCLI(t, string(raw), "compact", "-", "--json", "--out", compacted)
+	name := filepath.Join(dir, "receipt.json")
+	if err := os.WriteFile(name, receipt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	data := runBundleCLI(t, "", "export", compacted, "--format", "hf", "--lineage", name, "--speaker-labels")
+	var header struct {
+		Beam struct {
+			Transform     packet.Transform
+			SpeakerLabels bool
+		}
+	}
+	if json.Unmarshal(bytes.SplitN(data, []byte("\n"), 2)[0], &header) != nil || !header.Beam.SpeakerLabels || header.Beam.Transform.InputDigest != packet.Digest(raw) || bytes.Contains(data, []byte(compacted)) {
+		t.Fatalf("unexpected projection: %s", data)
+	}
+	for _, label := range []string{"[p1] same", "[p2] same", "[p1] café"} {
+		if !bytes.Contains(data, []byte(label)) {
+			t.Fatalf("missing %s", label)
+		}
+	}
+	changed := bytes.Replace(raw, []byte("café"), []byte("changed"), 1)
+	code, out, _ := invoke(t, App{}, string(changed), "export", "-", "--format", "hf", "--lineage", name)
+	if code == 0 || len(out) != 0 {
+		t.Fatal("lineage accepted a different packet")
+	}
+	plain := runBundleCLI(t, string(raw), "export", "-", "--format", "hf")
+	if bytes.Contains(plain, []byte("speakerLabels")) || bytes.Contains(plain, []byte("[p1] same")) || bytes.Contains(plain, []byte(`"transform"`)) {
+		t.Fatal("default trace changed")
 	}
 }

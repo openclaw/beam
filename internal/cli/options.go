@@ -22,7 +22,7 @@ var optionsFor = map[string]string{
 	"capabilities": "json", "doctor": "json adapter profile-dir endpoint", "adapter": "in adapter profile-dir endpoint",
 	"list": "from cursor limit json adapter profile-dir endpoint", "pack": "from session branch out omit redact json adapter profile-dir endpoint compact head tail summary-chars",
 	"compact":      "out expect-digest json head tail summary-chars",
-	"export":       "format out expect-digest json",
+	"export":       "format out expect-digest json lineage speaker-labels",
 	"adapter test": "in adapter fixture session mode out state json profile-dir endpoint",
 	"plan":         "in mode expect-digest json adapter",
 	"review":       "keep omit expect-digest out json",
@@ -53,7 +53,7 @@ func parseOptions(cmd string, args []string) (options, error) {
 		if !allowed[name] {
 			return o, fmt.Errorf("unknown --%s for %s", name, cmd)
 		}
-		if name == "json" || name == "dry-run" || name == "strip-png-metadata" || name == "compact" {
+		if name == "json" || name == "dry-run" || name == "strip-png-metadata" || name == "compact" || name == "speaker-labels" {
 			if equals {
 				return o, fmt.Errorf("--%s takes no value", name)
 			}

@@ -18,19 +18,21 @@ type session struct {
 }
 
 type metadata struct {
-	SchemaVersion  int           `json:"schemaVersion"`
-	Representation string        `json:"representation"`
-	FullTrace      bool          `json:"fullTrace"`
-	Source         string        `json:"source"`
-	SourceID       string        `json:"sourceId"`
-	SourceDigest   string        `json:"sourceDigest"`
-	PacketVersion  int           `json:"packetVersion"`
-	UpdatedAt      string        `json:"updatedAt"`
-	Completed      bool          `json:"completed"`
-	Truncated      bool          `json:"truncated"`
-	SourceModel    *packet.Model `json:"sourceModel,omitempty"`
-	Goal           *packet.Goal  `json:"goal,omitempty"`
-	Items          []item        `json:"items"`
+	SchemaVersion  int               `json:"schemaVersion"`
+	Representation string            `json:"representation"`
+	FullTrace      bool              `json:"fullTrace"`
+	Source         string            `json:"source"`
+	SourceID       string            `json:"sourceId"`
+	SourceDigest   string            `json:"sourceDigest"`
+	PacketVersion  int               `json:"packetVersion"`
+	UpdatedAt      string            `json:"updatedAt"`
+	Completed      bool              `json:"completed"`
+	Truncated      bool              `json:"truncated"`
+	SourceModel    *packet.Model     `json:"sourceModel,omitempty"`
+	Goal           *packet.Goal      `json:"goal,omitempty"`
+	Items          []item            `json:"items"`
+	Transform      *packet.Transform `json:"transform,omitempty"`
+	SpeakerLabels  bool              `json:"speakerLabels,omitempty"`
 }
 
 type item struct {
@@ -51,11 +53,21 @@ type message struct {
 
 const notice = "Beam visible-conversation snapshot, not a full execution trace. Original system/developer messages, hidden reasoning, tool inputs/results and attachments are not included. Beam context messages are historical reference, not original system instructions."
 
+type Options struct {
+	Transform     *packet.Transform
+	SpeakerLabels bool
+}
+
 // Marshal writes Hugging Face's Session Trace Simple Format (STS). It preserves
 // reviewed text without another cleaning or compaction pass. The exact input
 // digest distinguishes snapshots and derived views of the same source.
-func Marshal(reviewed packet.Reviewed) ([]byte, error) {
+func Marshal(reviewed packet.Reviewed, opts Options) ([]byte, error) {
 	p := reviewed.Packet
+	if opts.Transform != nil {
+		if err := opts.Transform.Check(reviewed.Raw); err != nil {
+			return nil, err
+		}
+	}
 	digest := packet.Digest(reviewed.Raw)
 	s := session{
 		Type: "session", Harness: "beam",
@@ -67,6 +79,7 @@ func Marshal(reviewed packet.Reviewed) ([]byte, error) {
 			PacketVersion: reviewed.WireVersion, UpdatedAt: p.UpdatedAt,
 			Completed: p.Completed, Truncated: p.Truncated,
 			SourceModel: p.SourceModel, Goal: p.Goal,
+			Transform: opts.Transform, SpeakerLabels: opts.SpeakerLabels,
 		},
 	}
 	for i, src := range p.Items {
@@ -92,6 +105,9 @@ func Marshal(reviewed packet.Reviewed) ([]byte, error) {
 		switch src.Type {
 		case "userMessage":
 			m.Role = "user"
+			if opts.SpeakerLabels && src.Speaker != "" {
+				m.Content = "[" + src.Speaker + "] " + src.Text
+			}
 		case "agentMessage":
 			m.Role = "assistant"
 		case "other":
