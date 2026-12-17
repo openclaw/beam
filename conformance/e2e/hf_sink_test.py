@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ fixture_spec = importlib.util.spec_from_file_location("fixture", Path(__file__).
 fixture = importlib.util.module_from_spec(fixture_spec)
 fixture_spec.loader.exec_module(fixture)
 BEAM = None
+CHECK_VIEWER = False
 REPO = "fixture/reviews"
 ORIGINAL, PUBLISHED, LATER = "1" * 40, "2" * 40, "3" * 40
 
@@ -117,8 +119,9 @@ class Dataset(BaseHTTPRequestHandler):
             files[f["path"]] = base64.b64decode(f["content"])
             state["added"].append(f["path"])
         state["commits"] += 1
-        state["head"] = PUBLISHED
-        state["snapshots"][PUBLISHED] = files
+        revision = PUBLISHED if state["commits"] == 1 else f"{state['commits']+2:040x}"
+        state["head"] = revision
+        state["snapshots"][revision] = files
         if state.get("advance_after_commit"):
             state["head"] = LATER
             state["snapshots"][LATER] = {}
@@ -129,7 +132,30 @@ class Dataset(BaseHTTPRequestHandler):
         if status := state.pop("lost_ack", None):
             self.reply(status, {"error": "commit acknowledgement unavailable"})
         else:
-            self.reply(200, {"commitOid": PUBLISHED, "commitUrl": self.server.origin + "/datasets/"+REPO+"/commit/"+PUBLISHED})
+            self.reply(200, {"commitOid": revision, "commitUrl": self.server.origin + "/datasets/"+REPO+"/commit/"+revision})
+
+
+def check_dataset(root, files):
+    from datasets import load_dataset
+    dataset_dir = root / "dataset"
+    for path, data in files.items():
+        target = dataset_dir / path
+        target.parent.mkdir(exist_ok=True, parents=True)
+        target.write_bytes(data)
+    card = Path(__file__).resolve().parents[1] / "hugging-face-viewer/README.md"
+    shutil.copyfile(card, dataset_dir / "README.md")
+    rows = load_dataset(str(dataset_dir), split="train", cache_dir=str(root / "dataset-cache"))
+    assert len(rows) == 2 and len(set(rows["session_id"])) == 2
+    for row in rows:
+        trace = files[row["file_path"]]
+        header, *envelopes = map(json.loads, trace.decode().splitlines())
+        assert row["trace"].encode() == trace and row["session_id"] == header["id"]
+        assert row["harness"] == row["metadata"]["harness"] == "beam"
+        assert row["metadata"]["trace_type"] == "sts"
+        assert row["messages"] == [e["message"] for e in envelopes]
+        assert row["prompt"] == "[p1] same café 🦊"
+        assert row["sent_at"] is None and row["tools"] == []
+        assert row["num_tool_calls"] == 0 and row["num_user_messages"] == 3
 
 
 class HFSinkTest(unittest.TestCase):
@@ -178,11 +204,18 @@ huggingface_hub.HfApi = FixtureApi
                                 "from huggingface_hub import HfApi; "
                                 "assert HfApi(endpoint='https://huggingface.co', token=True).endpoint == " +
                                 repr(self.server.origin)], check=True)
-                receipt = fixture.exercise(BEAM, REPO, True, hf_python=python, api=self.api)
+                receipt = fixture.exercise(BEAM, REPO, True, hf_python=python, api=self.api, viewer="parquet")
+                second = fixture.exercise(BEAM, REPO, True, hf_python=python, api=self.api, viewer="parquet",
+                                          session_id="bc"*16)
             self.assertEqual(receipt["disposition"], "published")
             self.assertEqual(receipt["revision"], PUBLISHED)
-            self.assertEqual(self.state["commits"], 1)
-            self.assertEqual(len(self.state["added"]), 4)
+            self.assertEqual(self.state["commits"], 2)
+            self.assertEqual(self.state["head"], second["revision"])
+            snapshot = self.state["snapshots"][second["revision"]]
+            self.assertEqual(sum(path.startswith("viewer/") for path in snapshot), 2)
+            self.assertEqual(sum(path.startswith("traces/") for path in snapshot), 2)
+            if CHECK_VIEWER:
+                check_dataset(root, snapshot)
 
             # A broken SDK install can print a diagnostic before raising.
             (site / "beam_fixture_api.py").unlink()
@@ -272,6 +305,24 @@ huggingface_hub.HfApi = FixtureApi
         self.assertEqual(self.state["commits"], 1)
         self.assertEqual(self.state["snapshots"][PUBLISHED], self.files)
 
+    def test_distinct_trace_plans_survive_parent_race_and_replay(self):
+        self.state["commit_barrier"] = threading.Barrier(2)
+        plans = [{f"traces/{key}.jsonl": key.encode(), f"viewer/{key}.parquet": key.encode()} for key in ("a", "b")]
+        def publish(files):
+            client = HfApi(endpoint=self.server.origin, token="fixture-token")
+            try:
+                return sink.publish(client, REPO, files, CommitOperationAdd)["disposition"]
+            except sink.SinkError as exc:
+                return exc.code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(publish, plans))
+        self.assertCountEqual(outcomes, ["published", "needs_reconciliation"])
+        del self.state["commit_barrier"]
+        self.assertEqual(publish(plans[outcomes.index("needs_reconciliation")]), "published")
+        self.assertEqual([publish(files) for files in plans], ["unchanged", "unchanged"])
+        self.assertEqual(self.state["commits"], 2)
+        self.assertEqual(self.state["snapshots"][self.state["head"]], plans[0] | plans[1])
+
     def test_concurrent_identical_publish(self):
         self.state["concurrent"] = dict(self.files)
         self.assertEqual(self.publish(), {"revision": LATER, "disposition": "reconciled"})
@@ -314,6 +365,8 @@ huggingface_hub.HfApi = FixtureApi
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--beam")
+    parser.add_argument("--check-viewer", action="store_true")
     opts, rest = parser.parse_known_args()
     BEAM = opts.beam
+    CHECK_VIEWER = opts.check_viewer
     unittest.main(argv=[sys.argv[0], *rest])

@@ -36,7 +36,7 @@ For a session saved by acpx 0.22.0, run `beam list --from acpx:PROFILE` in the p
 Use Go 1.25 or newer.
 
 ```sh
-go install github.com/openclaw/beam/cmd/beam@v0.2.0
+go install github.com/openclaw/beam/cmd/beam@latest
 beam --version
 ```
 
@@ -138,7 +138,8 @@ metadata and private-upload examples, and [trace-lake design](docs/trace-lake.md
 for the collection/storage boundary.
 
 To publish a reviewed snapshot, run `beam sink plan task.beam.json --to hf:OWNER/DATASET`
-and inspect the selected files. The [sink guide](docs/sinks.md) covers private Dataset
+and inspect the selected files. Add `--viewer parquet` on both plan and publish to
+include a private Data Studio row. The [sink guide](docs/sinks.md) covers private Dataset
 publication, rich assets, replay and importing the original packet into OpenClaw.
 
 ## Other export destinations

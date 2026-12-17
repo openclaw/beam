@@ -50,6 +50,27 @@ Open the viewer and select the trace to check rendering. A commit receipt proves
 storage and byte readback. It cannot guarantee how a viewer renders an item or
 how the owner will configure repository visibility later.
 
+## Private Data Studio
+
+For a private Dataset that should show one row per reviewed trace, merge the
+YAML in the [viewer Dataset card](../conformance/hugging-face-viewer/README.md)
+into its root `README.md` once. It selects `viewer/*.parquet`. Pass
+`--viewer parquet` on each plan and publish so new traces appear in that split.
+
+```sh
+beam sink plan task.beam.json --to hf:OWNER/DATASET --viewer parquet --json > plan.json
+beam sink publish task.beam.json --to hf:OWNER/DATASET --viewer parquet \
+  --expect-plan "$(jq -r .result.planDigest plan.json)" --json
+```
+
+The native CLI generates the Parquet bytes offline. The trace digest names
+`viewer/<trace-sha256>.parquet`, and the plan records a separate digest for
+the Parquet file itself. Beam commits the row, original STS and manifest
+together. The row preserves the exact JSONL in its trace column and the
+reviewed roles and content in its messages. Its harness is `beam`. Replaying
+the same plan verifies the existing files. A different file already stored at
+that viewer path produces a conflict for the Dataset owner to review.
+
 ## Rich artifacts and round trips
 
 Inspect the verified archive, then select members by their archive paths:
@@ -65,7 +86,7 @@ beam sink publish team.beam.zip --to hf:OWNER/DATASET \
 
 Only the selected members travel with the trace. A manifest links their names,
 types, paths and digests in the same commit. Sibling assets can be downloaded
-individually. To get one session per row, merge the YAML from the [tested Dataset card](../conformance/hugging-face/README.md) into the Dataset’s root `README.md`. It selects `traces/*.jsonl` and declares the HF agent-trace columns. The sink leaves card ownership with the Dataset maintainer.
+individually. For an STS-only split, merge the YAML from the [raw trace Dataset card](../conformance/hugging-face/README.md) into the Dataset’s root `README.md`. It selects `traces/*.jsonl` and declares the HF agent-trace columns. The Parquet split above also works when HF’s hosted reader cannot stream private JSONL. The sink leaves card ownership with the Dataset maintainer.
 
 With Datasets 5.2.0, automatic JSON inference can give each message its own row. The card selects the session reader explicitly. That release can label the top-level `harness` column as `pi` for STS sessions. Use `metadata.harness` or the original STS header for the producer (`beam`). [HF manual Dataset configuration](https://huggingface.co/docs/hub/datasets-manual-configuration)
 
@@ -79,10 +100,15 @@ member=$(jq -r '.result.files[] | select(.path | startswith("packets/")) | .path
 digest=$(jq -r .result.packetDigest publication.json)
 hf download OWNER/DATASET "$member" --repo-type dataset --revision "$revision" --local-dir selected
 beam review "selected/$member" --expect-digest "$digest"
-beam open "selected/$member" --in openclaw --expect-digest "$digest"
+beam share "selected/$member" --to https://gateway.example
 ```
 
-The packet opens through the existing harness adapter as historical context.
+On the receiving OpenClaw Gateway, run `openclaw plugins enable beam` and
+restart the Gateway. Use its base URL above and set `BEAM_AUTH_TOKEN` to a
+credential with publishing access. The receiver must support the packet version.
+Open the receipt URL to read the historical snapshot. Sharing starts no model
+turn. To continue the session, use the explicit
+[handoff flow](standalone-beam.md#operator-experience).
 The trace JSONL, synthetic notices and v1 control fields are never used as live
 instructions by the sink. Publishing a multiplayer packet uses the publisher's
 HF identity; packet-local speaker aliases only describe the reviewed turns.

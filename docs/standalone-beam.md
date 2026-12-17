@@ -8,7 +8,7 @@ read_when:
 
 # Standalone Beam and OpenClaw session portability
 
-**Status.** Beam v0.2.0 ships packet review, destination planning, adapter tests, and portable asset bundles. OpenClaw main at `7071b82bac28` includes the bundled v2 receiver, caller-scoped catalog routes, continuation journal, and managed source mirroring. The separately tagged OpenClaw 2026.11.8 registers the v1 endpoint. The original design baseline was OpenClaw `b9ef0d7fca28` and agent-skills `1fa548f4ad81`. [Standalone release](https://github.com/openclaw/beam/releases/latest) · [Integrated receiver](https://github.com/openclaw/openclaw/blob/7071b82bac28e93782cb56ba4559aaab0bebe049/extensions/beam/index.ts) · [Tagged v1 receiver](https://github.com/openclaw/openclaw/blob/v2026.11.8/extensions/beam/index.ts) · [Tested harnesses](https://openclaw.github.io/beam/#support)
+**Status.** Beam v0.2.0 introduced packet review, destination planning, adapter tests, and portable asset bundles. OpenClaw main at `7071b82bac28` includes the bundled v2 receiver, caller-scoped catalog routes, continuation journal, and managed source mirroring. The separately tagged OpenClaw 2026.11.8 registers the v1 endpoint. The original design baseline was OpenClaw `b9ef0d7fca28` and agent-skills `1fa548f4ad81`. [Standalone release](https://github.com/openclaw/beam/releases/latest) · [Integrated receiver](https://github.com/openclaw/openclaw/blob/7071b82bac28e93782cb56ba4559aaab0bebe049/extensions/beam/index.ts) · [Tagged v1 receiver](https://github.com/openclaw/openclaw/blob/v2026.11.8/extensions/beam/index.ts) · [Tested harnesses](https://openclaw.github.io/beam/#support)
 
 ## Operator experience
 
