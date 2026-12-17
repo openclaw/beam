@@ -26,29 +26,6 @@ builds:
     id: beam-clean
     main: ./cmd/beam-clean
     binary: beam-clean
-archives:
-  - id: platforms
-    ids: [beam]
-    name_template: "beam_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
-    files:
-      - LICENSE
-      - README.md
-      - THIRD-PARTY-NOTICES.txt
-      - integrations/skill/SKILL.md
-  - id: cleaners
-    ids: [beam-clean]
-    name_template: "beam-clean_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    formats: [gz]
-    # The host verifies and decompresses exactly one executable.
-    files: [none*]
-checksum:
-  name_template: SHA256SUMS
-changelog:
-  disable: true
 release:
   disable: true
 snapshot:

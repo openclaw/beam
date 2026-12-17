@@ -1,127 +1,152 @@
 #!/usr/bin/env python3
-"""Wrap the released executables as optional npm dependencies, without install hooks."""
+"""Pack the GoReleaser binaries into native, npm and standalone cleaner downloads."""
 
 import argparse
 import base64
+from contextlib import contextmanager
 import gzip
 import hashlib
 import io
 import json
+from pathlib import Path
 import re
 import shutil
 import tarfile
+import tempfile
 import zipfile
-from pathlib import Path
 
 PLATFORMS = {"darwin": "darwin", "linux": "linux", "windows": "win32"}
 ARCHITECTURES = {"amd64": "x64", "arm64": "arm64"}
+NATIVE_DOCS = ("LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt", "integrations/skill/SKILL.md")
 
 
-def digest(path):
+def digest(path, algorithm="sha256"):
     with path.open("rb") as data:
-        return hashlib.file_digest(data, "sha256").hexdigest()
+        return hashlib.file_digest(data, algorithm).digest()
 
 
-def extract_binary(path, name):
-    if path.suffix == ".zip":
-        with zipfile.ZipFile(path) as archive:
-            return archive.read(name)
-    with tarfile.open(path, "r:gz") as archive:
-        member = archive.getmember(name)
-        if not member.isfile():
-            raise ValueError(f"missing regular binary {name} in {path.name}")
-        return archive.extractfile(member).read()
+@contextmanager
+def gzip_output(path):
+    # A fixed gzip header keeps checkout paths and build times out of the digest.
+    with path.open("wb") as out, gzip.GzipFile(filename="", fileobj=out, mode="wb", compresslevel=9, mtime=0) as compressed:
+        yield compressed
 
 
-def copy_verified(dist, destination, name, sums):
-    source = dist / name
-    if digest(source) != sums.get(name):
-        raise ValueError(f"archive checksum mismatch for {name}")
-    target = destination / name
-    shutil.copyfile(source, target)
-    return target
+def native_inputs(dist):
+    binaries = {}
+    expected = {(os, arch, tool) for os in PLATFORMS for arch in ARCHITECTURES for tool in ("beam", "beam-clean")}
+    for item in json.loads((dist / "artifacts.json").read_bytes()):
+        if item["type"] != "Binary":
+            continue
+        key = item["goos"], item["goarch"], item["extra"]["ID"]
+        path = Path(item["path"])
+        if not path.is_absolute():
+            # GoReleaser records paths relative to its build checkout.
+            path = dist / path.relative_to("dist")
+        path = path.resolve(strict=True)
+        if key not in expected or key in binaries or not path.is_file() or not path.is_relative_to(dist.resolve()):
+            raise ValueError(f"unexpected or duplicate binary {key}")
+        binaries[key] = path
+    if missing := expected - binaries.keys():
+        raise ValueError(f"missing release binaries: {sorted(missing)}")
+    return binaries
 
 
-def add_member(archive, name, data, mode):
-    info = tarfile.TarInfo("package/" + name)
-    info.mode = mode
-    info.size = len(data)
-    archive.addfile(info, io.BytesIO(data))
+def tar_archive(path, entries):
+    with gzip_output(path) as compressed, tarfile.open(mode="w|", fileobj=compressed, format=tarfile.USTAR_FORMAT) as archive:
+        for name, data, mode in entries:
+            member = tarfile.TarInfo(name)
+            member.mode = mode
+            if isinstance(data, Path):
+                member.size = data.stat().st_size
+                with data.open("rb") as src:
+                    archive.addfile(member, src)
+            else:
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
 
 
-def wrap(path, version, platform, arch, executable, binary, license_text, notices):
-    metadata = {
-        "name": f"@openclaw/beam-{platform}-{arch}",
-        "version": version,
-        "description": "Platform binary for the Beam session portability CLI.",
-        "license": "MIT",
-        "os": [platform],
-        "cpu": [arch],
-        "bin": {"beam": "bin/" + executable},
-        "files": ["bin", "LICENSE", "THIRD-PARTY-NOTICES.txt"],
-    }
-    with path.open("wb") as out, gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0) as compressed:
-        with tarfile.open(mode="w", fileobj=compressed, format=tarfile.USTAR_FORMAT) as archive:
-            add_member(archive, "package.json", (json.dumps(metadata, indent=2) + "\n").encode(), 0o644)
-            add_member(archive, "bin/" + executable, binary, 0o755)
-            add_member(archive, "LICENSE", license_text, 0o644)
-            add_member(archive, "THIRD-PARTY-NOTICES.txt", notices, 0o644)
+def zip_archive(path, entries):
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data, mode in entries:
+            member = zipfile.ZipInfo(name)
+            member.create_system = 3
+            member.external_attr = (0o100000 | mode) << 16
+            member.compress_type = zipfile.ZIP_DEFLATED
+            member.compress_level = 9
+            with data.open("rb") as src, archive.open(member, "w") as dest:
+                shutil.copyfileobj(src, dest)
+
+
+def pack(dist, version, out):
+    binaries = native_inputs(dist)
+    source = Path(__file__).resolve().parents[1]
+    docs = [(name, source / name, 0o644) for name in NATIVE_DOCS]
+    shutil.copyfile(source / "CLEANER-NOTICE.txt", out / "CLEANER-NOTICE.txt")
+    packages, cleaners = {}, {}
+    for go_os, platform in PLATFORMS.items():
+        for go_arch, arch in ARCHITECTURES.items():
+            extension, executable = ("zip", "beam.exe") if go_os == "windows" else ("tar.gz", "beam")
+            binary = binaries[go_os, go_arch, "beam"]
+            native = out / f"beam_{version}_{go_os}_{go_arch}.{extension}"
+            entries = [*docs, (executable, binary, 0o755)]
+            if go_os == "windows":
+                zip_archive(native, entries)
+            else:
+                tar_archive(native, entries)
+
+            wrapper = out / f"beam-npm-{platform}-{arch}-{version}.tgz"
+            package_name = f"@openclaw/beam-{platform}-{arch}"
+            bin_path = "bin/" + executable
+            metadata = {
+                "name": package_name, "version": version, "description": "Platform binary for the Beam session portability CLI.",
+                "license": "MIT", "os": [platform], "cpu": [arch], "bin": {"beam": bin_path},
+                "files": ["bin", "LICENSE", "THIRD-PARTY-NOTICES.txt"],
+            }
+            tar_archive(wrapper, [
+                ("package/package.json", (json.dumps(metadata, indent=2) + "\n").encode(), 0o644),
+                ("package/" + bin_path, binary, 0o755),
+                ("package/LICENSE", source / "LICENSE", 0o644),
+                ("package/THIRD-PARTY-NOTICES.txt", source / "THIRD-PARTY-NOTICES.txt", 0o644),
+            ])
+            packages[f"{platform}-{arch}"] = {
+                "package": package_name, "archive": wrapper.name, "sha256": digest(wrapper).hex(),
+                "integrity": "sha512-" + base64.b64encode(digest(wrapper, "sha512")).decode("ascii"),
+                "executable": bin_path, "executableSha256": digest(binary).hex(),
+            }
+
+            cleaner = binaries[go_os, go_arch, "beam-clean"]
+            archive = out / f"beam-clean_{version}_{go_os}_{go_arch}.gz"
+            with cleaner.open("rb") as src, gzip_output(archive) as dest:
+                shutil.copyfileobj(src, dest)
+            cleaners[f"{platform}-{arch}"] = {
+                "archive": archive.name, "bytes": archive.stat().st_size, "sha256": digest(archive).hex(),
+                "executableBytes": cleaner.stat().st_size, "executableSha256": digest(cleaner).hex(),
+            }
+            print(f"{platform}-{arch}: {binary.stat().st_size} executable bytes, {native.stat().st_size} native archive bytes")
+
+    for name, index in (("platforms", {"version": version, "platforms": packages}),
+                        ("cleaners", {"version": version, "protocol": 1, "platforms": cleaners})):
+        (out / (name + ".json")).write_bytes((json.dumps(index, indent=2) + "\n").encode())
+    sums = "".join(f"{digest(path).hex()}  {path.name}\n" for path in sorted(out.iterdir()))
+    (out / "SHA256SUMS").write_bytes(sums.encode())
 
 
 def package(dist, version, destination):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version):
         raise ValueError("expected a release version, without leading v")
-    checksums = {}
-    for line in (dist / "SHA256SUMS").read_text().splitlines():
-        checksum, name = line.split(maxsplit=1)
-        checksums[name] = checksum
-    destination.mkdir(parents=True, exist_ok=True)
-    files = []
-    packages = {}
-    cleaners = {}
-    source = Path(__file__).resolve().parents[1]
-    license_text = (source / "LICENSE").read_bytes()
-    notices = (source / "THIRD-PARTY-NOTICES.txt").read_bytes()
-    cleaner_notice = destination / "CLEANER-NOTICE.txt"
-    shutil.copyfile(source / cleaner_notice.name, cleaner_notice)
-    files.append(cleaner_notice)
-    for go_os, platform in PLATFORMS.items():
-        for go_arch, arch in ARCHITECTURES.items():
-            extension, executable = ("zip", "beam.exe") if go_os == "windows" else ("tar.gz", "beam")
-            name = f"beam_{version}_{go_os}_{go_arch}.{extension}"
-            native = copy_verified(dist, destination, name, checksums)
-            wrapper = destination / f"beam-npm-{platform}-{arch}-{version}.tgz"
-            binary = extract_binary(native, executable)
-            wrap(wrapper, version, platform, arch, executable, binary, license_text, notices)
-            files.extend([native, wrapper])
-            with wrapper.open("rb") as data:
-                integrity = hashlib.file_digest(data, "sha512").digest()
-            packages[f"{platform}-{arch}"] = {
-                "package": f"@openclaw/beam-{platform}-{arch}",
-                "archive": wrapper.name,
-                "sha256": digest(wrapper),
-                "integrity": "sha512-" + base64.b64encode(integrity).decode("ascii"),
-                "executable": "bin/" + executable,
-                "executableSha256": hashlib.sha256(binary).hexdigest(),
-            }
-            cleaner_name = f"beam-clean_{version}_{go_os}_{go_arch}.gz"
-            cleaner = copy_verified(dist, destination, cleaner_name, checksums)
-            plain = gzip.decompress(cleaner.read_bytes())
-            cleaners[f"{platform}-{arch}"] = {
-                "archive": cleaner_name, "bytes": cleaner.stat().st_size,
-                "sha256": checksums[cleaner_name], "executableBytes": len(plain),
-                "executableSha256": hashlib.sha256(plain).hexdigest(),
-            }
-            files.append(cleaner)
-            print(f"{cleaner.name}: {cleaner.stat().st_size} compressed bytes, {len(plain)} executable bytes")
-    manifest = destination / "platforms.json"
-    manifest.write_text(json.dumps({"version": version, "platforms": packages}, indent=2) + "\n")
-    files.append(manifest)
-    cleaner_manifest = destination / "cleaners.json"
-    cleaner_manifest.write_text(json.dumps({"version": version, "protocol": 1, "platforms": cleaners}, indent=2) + "\n")
-    files.append(cleaner_manifest)
-    sums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(files))
-    (destination / "SHA256SUMS").write_text(sums)
+    # Publish one complete set. A failed pack must never leave stale archives
+    # beside the next run's checksum file.
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() and any(destination.iterdir()):
+        raise ValueError("release destination must be empty")
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+        stage = Path(directory) / "assets"
+        stage.mkdir()
+        pack(dist, version, stage)
+        if destination.is_dir():
+            destination.rmdir()
+        stage.rename(destination)
 
 
 if __name__ == "__main__":

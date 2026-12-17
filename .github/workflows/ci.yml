@@ -73,3 +73,7 @@ jobs:
       - name: Compile the public validator with strict indexed access
         run: npm exec --yes --package=typescript@6.0.3 -- tsc --noEmit --strict --noUncheckedIndexedAccess --target ES2022 --module ESNext --lib ES2022,DOM schema/packet-v2.ts schema/packet-v3.ts
       - run: node --test schema/packet-v2.test.mjs schema/packet-v3.test.mjs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -I -B conformance/e2e/release_pack_test.py
