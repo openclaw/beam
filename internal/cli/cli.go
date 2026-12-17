@@ -12,6 +12,7 @@ import (
 	"github.com/openclaw/beam/internal/adapter"
 	"github.com/openclaw/beam/internal/cleanstdio"
 	"github.com/openclaw/beam/internal/packet"
+	"github.com/openclaw/beam/internal/sink"
 )
 
 const usage = `Usage: beam COMMAND [options]
@@ -198,7 +199,7 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 			"bundleCompression":        []string{"store", "fast", "best"},
 			"defaultBundleCompression": "fast",
 			"exportFormats":            []string{"hf"},
-			"sinks":                    []string{"hf"},
+			"sinks":                    sink.Names(),
 			"compact":                  map[string]any{"summary": "local-extractive", "head": 2, "tail": 6, "summaryChars": 3000},
 		}
 		if a.Legacy != nil {

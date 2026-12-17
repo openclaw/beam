@@ -45,12 +45,20 @@ const repoComponent = `[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,94}[A-Za-z0-9_])?`
 
 var datasetName = regexp.MustCompile("^" + repoComponent + "/" + repoComponent + "$")
 
-func PlanHF(target string, raw []byte, selection Selection) (Plan, error) {
-	name, ok := strings.CutPrefix(target, "hf:")
-	if !ok || !datasetName.MatchString(name) || strings.Contains(name, "--") || strings.Contains(name, "..") ||
+type hfDataset struct {
+	name   string
+	python string
+}
+
+func openHF(name string, runtime Runtime) (Sink, error) {
+	if !datasetName.MatchString(name) || strings.Contains(name, "--") || strings.Contains(name, "..") ||
 		strings.HasSuffix(name, ".git") {
-		return Plan{}, fmt.Errorf("choose --to hf:OWNER/DATASET")
+		return nil, fmt.Errorf("choose --to hf:OWNER/DATASET")
 	}
+	return hfDataset{name: name, python: runtime.HFPython}, nil
+}
+
+func (h hfDataset) Plan(raw []byte, selection Selection) (Plan, error) {
 	var reviewed packet.Reviewed
 	var archive *bundle.Bundle
 	var err error
@@ -69,7 +77,7 @@ func PlanHF(target string, raw []byte, selection Selection) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	p := Plan{Version: 1, Sink: "hf", Format: "hf-sts", FormatVersion: 1, Destination: name, InputDigest: packet.Digest(raw), PacketDigest: packet.Digest(reviewed.Raw)}
+	p := Plan{Version: 1, Sink: "hf", Format: "hf-sts", FormatVersion: 1, Destination: h.name, InputDigest: packet.Digest(raw), PacketDigest: packet.Digest(reviewed.Raw)}
 	p.add("traces", ".jsonl", "", "application/x-ndjson", trace)
 	if selection.IncludePacket {
 		p.add("packets", ".beam.json", "", "application/json", reviewed.Raw)

@@ -2,7 +2,8 @@
 
 A sink publishes explicitly selected artifacts to a named destination and returns
 a receipt. A harness adapter reads or opens a conversation. A file format
-describes the bytes. Beam's first sink is `hf`, targeting an existing private
+describes the bytes. Each registered sink binds a destination, plans files offline
+and publishes the plan; CLI capability discovery reads the same registry. Beam's first sink is `hf`, targeting an existing private
 Hugging Face Dataset. Its conversation artifact uses HF Session Trace Simple
 Format (STS). Future destinations can use different formats and authentication.
 

@@ -58,8 +58,11 @@ func hfPython(selected string) string {
 
 var revisionSyntax = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-func PublishHF(ctx context.Context, plan Plan, python string) (Receipt, error) {
-	path, err := exec.LookPath(hfPython(python))
+func (h hfDataset) Publish(ctx context.Context, plan Plan) (Receipt, error) {
+	if plan.Sink != "hf" || plan.Destination != h.name || len(plan.Files) == 0 {
+		return Receipt{}, adapter.Fail("revision_changed", "never", "sink plan does not match its destination")
+	}
+	path, err := exec.LookPath(hfPython(h.python))
 	if err != nil {
 		return Receipt{}, adapter.Fail("not_installed", "never", "install Python with huggingface_hub or choose --hf-python")
 	}
