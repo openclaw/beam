@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Beam sink plan or publication result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "sink",
+    "format",
+    "formatVersion",
+    "destination",
+    "inputDigest",
+    "packetDigest",
+    "planDigest",
+    "files"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "sink": {
+      "const": "hf"
+    },
+    "format": {
+      "const": "hf-sts"
+    },
+    "formatVersion": {
+      "const": 1
+    },
+    "destination": {
+      "type": "string"
+    },
+    "inputDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "packetDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "planDigest": {
+      "$ref": "#/$defs/digest"
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/file"
+      }
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "viewerUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "disposition": {
+      "enum": [
+        "published",
+        "unchanged",
+        "reconciled"
+      ]
+    }
+  },
+  "dependentRequired": {
+    "revision": [
+      "url",
+      "viewerUrl",
+      "disposition"
+    ],
+    "url": [
+      "revision",
+      "viewerUrl",
+      "disposition"
+    ],
+    "viewerUrl": [
+      "revision",
+      "url",
+      "disposition"
+    ],
+    "disposition": [
+      "revision",
+      "url",
+      "viewerUrl"
+    ]
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "mediaType",
+        "bytes",
+        "digest"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    }
+  }
+}
