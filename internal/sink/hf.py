@@ -1,4 +1,5 @@
 """Embedded Hugging Face Dataset sink. stdin contains the plan then its exact files."""
+from contextlib import redirect_stdout
 import hashlib
 import json
 import os
@@ -132,7 +133,11 @@ def main():
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main()))
+        # SDK lazy imports can print diagnostics before raising ImportError.
+        # Reserve stdout for one machine-readable acknowledgement.
+        with redirect_stdout(sys.stderr):
+            result = main()
+        print(json.dumps(result))
     except ImportError:
         print(json.dumps({"error": "not_installed"}))
     except SinkError as exc:
