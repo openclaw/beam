@@ -32,6 +32,12 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: Check HF Dataset sink with the official SDK
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/hf-sink"
+          "$RUNNER_TEMP/hf-sink/bin/pip" install --disable-pip-version-check huggingface_hub==1.17.0
+          "$RUNNER_TEMP/hf-sink/bin/python" -I -B conformance/e2e/hf_sink_test.py
       - run: go vet ./...
       - run: go test ./...
       - name: Exercise the installed CLI
@@ -43,6 +49,9 @@ jobs:
           "$binary" --version
           "$binary" inspect conformance/packet/example.beam.json
           "$binary" doctor --json
+          if [ "$RUNNER_OS" = Linux ]; then
+            python3 -I -B conformance/e2e/hf_sink_fixture.py --beam "$binary" --dataset fixture/reviews
+          fi
   schema:
     runs-on: ubuntu-latest
     timeout-minutes: 5

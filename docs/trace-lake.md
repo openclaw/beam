@@ -75,9 +75,11 @@ The first export should therefore:
 
 The [local HF exporter](hugging-face.md) implements this portable-view boundary.
 
+The [HF Dataset sink](sinks.md) publishes the reviewed projection and selected companions with a pinned commit receipt. A sink names a delivery destination. OpenTelemetry or an ATIF artifact on S3 could use this boundary later, with their own source fidelity and receipt requirements.
+
 ATIF is a separate trajectory schema, not an alias for STS. Supporting it needs
 its own mapping and conformance tests. A full-fidelity collection pipeline,
-analytical index, upload/sync adapter and ATIF exporter remain separate work;
+analytical index, bucket sync and ATIF exporter remain separate work;
 this design does not claim to implement them.
 
 ## Primary references

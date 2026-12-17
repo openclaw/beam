@@ -12,6 +12,7 @@ import (
 	"github.com/openclaw/beam/internal/adapter"
 	"github.com/openclaw/beam/internal/cleanstdio"
 	"github.com/openclaw/beam/internal/packet"
+	"github.com/openclaw/beam/internal/sink"
 )
 
 const usage = `Usage: beam COMMAND [options]
@@ -33,6 +34,8 @@ const usage = `Usage: beam COMMAND [options]
   beam convert FILE --packet-version 1       Prepare and preview an explicit v1 projection
   beam render FILE [--out FILE]              Render a packet as quoted Markdown
   beam export FILE --format hf [--out FILE]  Export reviewed text as Hugging Face JSONL (no upload)
+  beam sink plan FILE --to hf:OWNER/DATASET     Preview exact files and digests for publication
+  beam sink publish FILE --to hf:OWNER/DATASET  Send reviewed artifacts to an existing private Dataset
   beam plan FILE --in HARNESS                 Preview destination behavior without opening or sending
   beam open FILE --in HARNESS                Open an independent copy or reviewed reference
   beam push --from A --session ID --to B     Copy one selected conversation to another harness
@@ -61,8 +64,8 @@ func (a App) Run(ctx context.Context, args []string, in io.Reader, out, stderr i
 		return 0
 	}
 	cmd, argv := args[0], args[1:]
-	if cmd == "bundle" && len(argv) > 0 {
-		cmd, argv = "bundle "+argv[0], argv[1:]
+	if (cmd == "bundle" || cmd == "sink") && len(argv) > 0 {
+		cmd, argv = cmd+" "+argv[0], argv[1:]
 	}
 	if cmd == "adapter" && len(argv) > 0 && argv[0] == "test" {
 		cmd, argv = "adapter test", argv[1:]
@@ -167,7 +170,7 @@ func hasOption(args []string, prefix string) bool {
 }
 
 func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, in io.Reader, out, stderr io.Writer) (any, error) {
-	withFile := cmd == "bundle create" || cmd == "bundle inspect" || cmd == "bundle preview" || cmd == "plan" || cmd == "review" || cmd == "compact" || cmd == "export" || cmd == "inspect" || cmd == "render" || cmd == "open" || cmd == "convert"
+	withFile := cmd == "sink plan" || cmd == "sink publish" || cmd == "bundle create" || cmd == "bundle inspect" || cmd == "bundle preview" || cmd == "plan" || cmd == "review" || cmd == "compact" || cmd == "export" || cmd == "inspect" || cmd == "render" || cmd == "open" || cmd == "convert"
 	if withFile && len(o.args) != 1 {
 		return nil, fmt.Errorf("%s requires exactly one file or -", cmd)
 	}
@@ -175,6 +178,8 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 		return nil, fmt.Errorf("unexpected positional argument for %s", cmd)
 	}
 	switch cmd {
+	case "sink plan", "sink publish":
+		return sinkCommand(ctx, cmd, o, in)
 	case "bundle create", "bundle inspect", "bundle preview":
 		return bundleCommand(cmd, o, in, out)
 	case "adapter test":
@@ -194,6 +199,7 @@ func (a App) execute(ctx context.Context, cmd string, o options, reg Registry, i
 			"bundleCompression":        []string{"store", "fast", "best"},
 			"defaultBundleCompression": "fast",
 			"exportFormats":            []string{"hf"},
+			"sinks":                    sink.Names(),
 			"compact":                  map[string]any{"summary": "local-extractive", "head": 2, "tail": 6, "summaryChars": 3000},
 		}
 		if a.Legacy != nil {

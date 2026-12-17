@@ -13,11 +13,15 @@ type options struct {
 	args        []string
 	adapters    []string
 	attachments []string
+	assets      []string
 	keep        []int
 	clean       clean.Options
 }
 
+const sinkOptions = "to expect-digest json include-packet asset lineage speaker-labels"
+
 var optionsFor = map[string]string{
+	"sink plan": sinkOptions, "sink publish": sinkOptions + " expect-plan hf-python",
 	"bundle create": "attach strip-png-metadata compression out expect-digest json", "bundle inspect": "expect-digest json", "bundle preview": "out expect-digest json",
 	"capabilities": "json", "doctor": "json adapter profile-dir endpoint", "adapter": "in adapter profile-dir endpoint",
 	"list": "from cursor limit json adapter profile-dir endpoint", "pack": "from session branch out omit redact json adapter profile-dir endpoint compact head tail summary-chars",
@@ -53,7 +57,7 @@ func parseOptions(cmd string, args []string) (options, error) {
 		if !allowed[name] {
 			return o, fmt.Errorf("unknown --%s for %s", name, cmd)
 		}
-		if name == "json" || name == "dry-run" || name == "strip-png-metadata" || name == "compact" || name == "speaker-labels" {
+		if name == "json" || name == "dry-run" || name == "strip-png-metadata" || name == "compact" || name == "speaker-labels" || name == "include-packet" {
 			if equals {
 				return o, fmt.Errorf("--%s takes no value", name)
 			}
@@ -69,6 +73,8 @@ func parseOptions(cmd string, args []string) (options, error) {
 			return o, fmt.Errorf("--%s requires a value", name)
 		}
 		switch name {
+		case "asset":
+			o.assets = append(o.assets, value)
 		case "attach":
 			o.attachments = append(o.attachments, value)
 		case "adapter":

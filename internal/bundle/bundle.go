@@ -321,3 +321,7 @@ func (b *Bundle) ScreenshotFiles() (image, document NamedFile, ok bool) {
 	}
 	return image, document, image.Data != nil
 }
+
+// AssetBytes returns the verified member at the matching Manifest.Assets index.
+// Callers treat the returned bytes as read-only.
+func (b *Bundle) AssetBytes(index int) []byte { return b.files[index] }
