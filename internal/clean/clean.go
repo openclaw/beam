@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,7 +136,10 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 	}
 	// Each source speaker ID stays private until its final packet-local alias
 	// is allocated. Oldest items can be dropped without exhausting aliases.
-	var speakers []string
+	capacity := min(len(c.Items), packet.MaxItems)
+	p.Items = make([]packet.Item, 0, capacity)
+	speakers := make([]string, 0, capacity)
+	dropped := 0
 	for i, item := range c.Items {
 		switch item.Type {
 		case "userMessage", "agentMessage", "other":
@@ -156,7 +160,16 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 			r.Omissions++
 			continue
 		}
-		p.Items = append(p.Items, packet.Item{Type: item.Type, Text: clipped})
+		cleaned := packet.Item{Type: item.Type, Text: clipped}
+		// Compact summaries sample the full history. Ordinary packets only
+		// need the newest MaxItems entries that survived cleaning.
+		if opts.Compact == nil && len(p.Items) == packet.MaxItems {
+			slot := dropped % packet.MaxItems
+			p.Items[slot], speakers[slot] = cleaned, item.SpeakerID
+			dropped++
+			continue
+		}
+		p.Items = append(p.Items, cleaned)
 		speakers = append(speakers, item.SpeakerID)
 	}
 	if len(p.Items) == 0 {
@@ -169,10 +182,13 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 	if opts.Compact != nil {
 		return compactPacket(p, speakers, opts, r)
 	}
-	if n := len(p.Items) - packet.MaxItems; n > 0 {
-		p.Items = p.Items[n:]
-		speakers = speakers[n:]
+	if dropped > 0 {
 		r.Truncated = true
+		// Restore chronological order before allocating speaker aliases.
+		if start := dropped % packet.MaxItems; start != 0 {
+			p.Items = slices.Concat(p.Items[start:], p.Items[:start])
+			speakers = slices.Concat(speakers[start:], speakers[:start])
+		}
 	}
 	assignSpeakers(p.Items, speakers)
 	p.Truncated = r.Truncated
@@ -192,6 +208,7 @@ func Build(c Candidate, opts Options) (packet.Packet, Report, error) {
 		_, err := packet.Marshal(p)
 		return err != packet.ErrTooLarge
 	})
+	clear(items[:skip])
 	p.Items = items[skip:]
 	if _, err := packet.Marshal(p); err != nil {
 		return packet.Packet{}, r, err
