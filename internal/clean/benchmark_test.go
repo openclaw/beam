@@ -52,3 +52,18 @@ func BenchmarkConversation(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkBuildLongTail(b *testing.B) {
+	items := make([]Item, 10_003)
+	for i := range items {
+		items[i] = Item{Type: "userMessage", Text: "next", SpeakerID: "participant"}
+	}
+	c := candidate(items...)
+	b.ReportAllocs()
+	for b.Loop() {
+		p, _, err := Build(c, Options{})
+		if err != nil || !p.Truncated || len(p.Items) != packet.MaxItems {
+			b.Fatalf("kept %d items, truncated %v, err %v", len(p.Items), p.Truncated, err)
+		}
+	}
+}

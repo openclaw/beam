@@ -36,6 +36,28 @@ func TestCompactBudgetKeepsNewestItems(t *testing.T) {
 	}
 }
 
+func TestBuildRetainsCleanTailInSpeakerOrder(t *testing.T) {
+	for _, n := range []int{packet.MaxItems, packet.MaxItems + 1, 2 * packet.MaxItems, 3*packet.MaxItems + 7} {
+		var items []Item
+		for i := range n {
+			id := "speaker-" + strconv.Itoa(i%3)
+			items = append(items, Item{Type: "userMessage", Text: "line " + strconv.Itoa(i), SpeakerID: id})
+		}
+		items = append(items, Item{Type: "other", Text: "  "}, Item{Type: "userMessage", Text: "omit", SpeakerID: "omitted"})
+		p, r, err := Build(candidate(items...), Options{OmitItems: []int{len(items)}})
+		wantTruncated := n > packet.MaxItems
+		if err != nil || len(p.Items) != packet.MaxItems || r.Omissions != 2 || r.Truncated != wantTruncated || p.Truncated != wantTruncated {
+			t.Fatalf("%d messages: kept %d, report %+v, err %v", n, len(p.Items), r, err)
+		}
+		for i, item := range p.Items {
+			want := items[n-packet.MaxItems+i]
+			if item.Text != want.Text || item.Speaker != "p"+strconv.Itoa(i%3+1) {
+				t.Fatalf("%d messages: item %d out of order or misattributed: %+v", n, i, item)
+			}
+		}
+	}
+}
+
 func TestFitOmitsItemsThatAreBlankOnTheWire(t *testing.T) {
 	items := []Item{
 		{Type: "other", Text: "\ufeff"},
