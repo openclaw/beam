@@ -83,6 +83,14 @@ Beam publishes CLI archives for macOS, Linux, and Windows on x64 and arm64. The 
 
 To build the downloads locally, use the release workflow’s pinned Go and GoReleaser versions with Python 3.13 or newer. From the Beam checkout, run `BEAM_VERSION=0.3.1 goreleaser build --clean --snapshot`, then `python3 scripts/package-platforms.py dist 0.3.1 release-assets`. Choose an empty output directory. The packer streams each compiled executable into its native and npm archives and writes its SHA-256 into the platform manifest.
 
+A tagged release also publishes the offline cleaner to npm, as one package for each platform: `@openclaw/beam-clean-{darwin,linux,win32}-{x64,arm64}`. Host integrations can list them as optional dependencies, so an install downloads only the matching cleaner. `cleaners.json` records each package's name, integrity and executable path. If publishing stops partway, rerun the `publish-npm` job. It skips packages that are already published.
+
+npm trusted publishing cannot create a package. Before the first release that includes these, an npm maintainer must publish a `0.0.0` placeholder for each of the six names, then trust this repository's `release.yml` for it:
+
+```sh
+npm trust github @openclaw/beam-clean-linux-x64 --file release.yml --repo openclaw/beam --allow-publish --yes
+```
+
 The bundled connector uses its installed packet validator for receipt and viewing. On supported OpenClaw platforms, the package includes the matching native cleaner for outbound cleaning and mirroring. The plugin verifies its platform asset before executing it. Source-only or unsupported platforms can still receive and should report the exact missing outbound capability. An official catalog listing alone cannot satisfy one-command enablement because the [enable lifecycle](https://github.com/openclaw/openclaw/blob/b9ef0d7fca28cfea8dec4472d4527d98c40d7ba2/src/plugins/management-mutations.ts#L342-L349) looks up an installed plugin.
 
 Bundling the six v0.1.0 cleaners added **6,808,001 bytes** to the compressed OpenClaw npm package in a controlled packaging run. The same candidate tree produced 121,609,113 bytes with the assets and 114,801,112 bytes without them. Only the six native files and two generated package inventories differed. Operators incur that download cost even when Beam stays disabled. The Codex catalog plugin is a separate source-side install. [Packaging evidence](https://github.com/openclaw/openclaw/pull/204593)
