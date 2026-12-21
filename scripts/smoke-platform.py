@@ -25,7 +25,8 @@ def smoke(assets, version, go_os, go_arch):
     platforms = assets / "platforms.json"
     cleaner_index = assets / "cleaners.json"
     cleaner_archive = assets / f"beam-clean_{version}_{go_os}_{go_arch}.gz"
-    for artifact in (native, wrapper, platforms, cleaner_archive, cleaner_index):
+    cleaner_npm = assets / f"beam-clean-npm-{platform}-{arch}-{version}.tgz"
+    for artifact in (native, wrapper, platforms, cleaner_archive, cleaner_npm, cleaner_index):
         with artifact.open("rb") as data:
             if hashlib.file_digest(data, "sha256").hexdigest() != sums[artifact.name]:
                 raise ValueError(f"checksum mismatch for {artifact.name}")
@@ -59,11 +60,25 @@ def smoke(assets, version, go_os, go_arch):
     if index["version"] != version or index["platforms"][f"{platform}-{arch}"] != expected_package:
         raise ValueError(f"incorrect platform manifest for {wrapper.name}")
     cleaner_data = gzip.decompress(cleaner_archive.read_bytes())
+    cleaner_path = "bin/beam-clean" + (".exe" if go_os == "windows" else "")
+    with tarfile.open(cleaner_npm, "r:gz") as archive:
+        manifest = json.load(archive.extractfile("package/package.json"))
+        expected = {"name": f"@openclaw/beam-clean-{platform}-{arch}", "version": version,
+                    "os": [platform], "cpu": [arch], "bin": {"beam-clean": cleaner_path}}
+        if any(manifest.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"incorrect npm metadata for {cleaner_npm.name}")
+        member = archive.getmember("package/" + cleaner_path)
+        if not member.isfile() or member.mode != 0o755 or archive.extractfile(member).read() != cleaner_data:
+            raise ValueError(f"incorrect npm executable in {cleaner_npm.name}")
+    with cleaner_npm.open("rb") as data:
+        integrity = base64.b64encode(hashlib.file_digest(data, "sha512").digest()).decode("ascii")
     index = json.loads(cleaner_index.read_bytes())
     expected_cleaner = {
         "archive": cleaner_archive.name, "bytes": cleaner_archive.stat().st_size,
         "sha256": sums[cleaner_archive.name], "executableBytes": len(cleaner_data),
         "executableSha256": hashlib.sha256(cleaner_data).hexdigest(),
+        "npm": {"package": manifest["name"], "archive": cleaner_npm.name,
+                "integrity": "sha512-" + integrity, "executable": cleaner_path},
     }
     if index["version"] != version or index["protocol"] != 1 or index["platforms"][f"{platform}-{arch}"] != expected_cleaner:
         raise ValueError(f"incorrect cleaner manifest for {cleaner_archive.name}")
@@ -100,7 +115,7 @@ def smoke(assets, version, go_os, go_arch):
                     raise ValueError("packaged cleaner disagrees with the golden packet or omission report")
             elif full.returncode == 0 or full.stdout:
                 raise ValueError("packaged cleaner accepted an invalid request")
-    print(f"verified {native.name}, {wrapper.name} and {cleaner_archive.name}")
+    print(f"verified {native.name}, {wrapper.name}, {cleaner_archive.name} and {cleaner_npm.name}")
 
 
 if __name__ == "__main__":
