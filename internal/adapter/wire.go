@@ -11,6 +11,22 @@ import (
 	"github.com/openclaw/beam/internal/packet"
 )
 
+type jsonByteCount int
+
+func (n *jsonByteCount) Write(p []byte) (int, error) {
+	*n += jsonByteCount(len(p))
+	return len(p), nil
+}
+
+// JSONSize counts the bytes json.Marshal would return without copying the encoded value.
+func JSONSize(v any) (int, error) {
+	var n jsonByteCount
+	if err := json.NewEncoder(&n).Encode(v); err != nil {
+		return 0, err
+	}
+	return int(n) - 1, nil // Encode appends a newline.
+}
+
 func ReadBounded(r io.Reader, n int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, n+1))
 	if err != nil {

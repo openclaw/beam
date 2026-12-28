@@ -41,6 +41,45 @@ func TestReadPagesBoundEncodedWireBytes(t *testing.T) {
 	}
 }
 
+func TestReadFitsOneMessageExactly(t *testing.T) {
+	text := "\"<&>\n雪"
+	r := Reader{
+		Name: "fixture", SourceHome: "test",
+		Files: func(context.Context, string) ([]File, error) { return []File{{ID: "selected"}}, nil },
+		Load: func(context.Context, File, string) (History, error) {
+			return History{Items: []Item{{Type: "userMessage", Text: text}}, UpdatedAt: "2026-01-01T00:00:00Z"}, nil
+		},
+	}
+	q := adapter.Request{Op: "read", Selection: "selected"}
+	got, err := r.Call(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := got.(adapter.ReadResult).Candidate
+	item, err := json.Marshal(candidate.Items[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate.Items = nil
+	header, err := json.Marshal(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text += strings.Repeat("x", adapter.MaxResponseBytes-192-len(header)-len(item)-1)
+	got, err = r.Call(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := got.(adapter.ReadResult)
+	if page.NextCursor != "" || len(page.Items) != 1 || page.Items[0].Text != text {
+		t.Fatal("exactly fitting message was split")
+	}
+	text += "x"
+	if _, err := r.Call(t.Context(), q); err == nil || err.Error() != "one selected native message exceeds the adapter response budget" {
+		t.Fatalf("one byte over the limit: %v", err)
+	}
+}
+
 func TestVersionRequiresNativeReceivingFlag(t *testing.T) {
 	caps := adapter.Capabilities{Version: "unavailable"}
 	for _, tc := range []struct {

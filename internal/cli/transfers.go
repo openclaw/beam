@@ -29,11 +29,11 @@ func selected(ctx context.Context, a adapter.Adapter, selection string, opts cle
 		if err != nil {
 			return packet.Packet{}, report, err
 		}
-		data, err := json.Marshal(page)
+		pageBytes, err := adapter.JSONSize(page)
 		if err != nil {
 			return packet.Packet{}, report, err
 		}
-		budget += len(data)
+		budget += pageBytes
 		if budget > clean.MaxCandidateBytes {
 			return packet.Packet{}, report, adapter.Fail("too_large", "never", "selected history exceeds 4 MiB; select a narrower source")
 		}
