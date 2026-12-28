@@ -3,6 +3,7 @@ package adapter
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -13,6 +14,25 @@ import (
 type adapterFunc func(context.Context, Request) (any, error)
 
 func (f adapterFunc) Call(c context.Context, r Request) (any, error) { return f(c, r) }
+
+func TestJSONSizeMatchesMarshal(t *testing.T) {
+	for _, v := range []any{
+		nil, "", "quotes \"\\\n <>& 雪 \u2028\u2029 \xff",
+		ListResult{Entries: []Entry{{Selection: "one", Title: "A & B"}}},
+		json.RawMessage(" \n { \"x\": [1, 2] } \n"),
+	} {
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size, err := JSONSize(v); err != nil || size != len(data) {
+			t.Fatalf("%T: size %d, want %d, err %v", v, size, len(data), err)
+		}
+	}
+	if size, err := JSONSize(make(chan int)); err == nil || size != 0 {
+		t.Fatalf("unsupported value: size %d, err %v", size, err)
+	}
+}
 
 func TestClosedRequest(t *testing.T) {
 	input := []string{

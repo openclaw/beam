@@ -2,7 +2,6 @@ package localhistory
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sort"
 	"time"
@@ -80,25 +79,25 @@ func (r Reader) Call(ctx context.Context, q adapter.Request) (any, error) {
 			return nil, errors.New("selected session contains no shareable messages")
 		}
 		// Reserve space for the protocol envelope and next cursor before adding full native messages.
-		header, err := json.Marshal(c)
+		headerBytes, err := adapter.JSONSize(c)
 		if err != nil {
 			return nil, err
 		}
-		remaining := adapter.MaxResponseBytes - len(header) - 192
+		remaining := adapter.MaxResponseBytes - headerBytes - 192
 		for i := w.start; i < w.end; i++ {
 			item := clean.Item{Type: h.Items[i].Type, Text: h.Items[i].Text}
-			body, err := json.Marshal(item)
+			itemBytes, err := adapter.JSONSize(item)
 			if err != nil {
 				return nil, err
 			}
-			if len(body)+1 > remaining {
+			if itemBytes+1 > remaining {
 				if i == w.start {
 					return nil, errors.New("one selected native message exceeds the adapter response budget")
 				}
 				w.end = i
 				break
 			}
-			remaining -= len(body) + 1
+			remaining -= itemBytes + 1
 			c.Items = append(c.Items, item)
 		}
 		next, err := w.next()
