@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/openclaw/beam/internal/adapter"
+	"github.com/openclaw/beam/internal/clean"
 )
 
 // Slice binds the cursor to both selection and content. Native session APIs
@@ -19,6 +20,14 @@ func Slice[T any](selection string, values []T, cursor string, limit int) ([]T, 
 	}
 	if limit < 1 || limit > 200 {
 		return nil, "", adapter.Fail("invalid_input", "never", "page limit must be between 1 and 200")
+	}
+	if cursor == "" && len(values) <= limit {
+		// These projections contain only strings. Other element types can
+		// still fail encoding even when there is no cursor to issue.
+		switch any(values).(type) {
+		case []adapter.Entry, []clean.Item:
+			return values, "", nil
+		}
 	}
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
