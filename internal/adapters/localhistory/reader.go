@@ -47,7 +47,11 @@ func (r Reader) Call(ctx context.Context, q adapter.Request) (any, error) {
 		if err != nil {
 			return nil, pageError(err)
 		}
-		return adapter.ListResult{Entries: entries[w.start:w.end], NextCursor: w.next()}, nil
+		next, err := w.next()
+		if err != nil {
+			return nil, err
+		}
+		return adapter.ListResult{Entries: entries[w.start:w.end], NextCursor: next}, nil
 	}
 	for _, f := range files {
 		if f.ID != id {
@@ -97,7 +101,11 @@ func (r Reader) Call(ctx context.Context, q adapter.Request) (any, error) {
 			remaining -= len(body) + 1
 			c.Items = append(c.Items, item)
 		}
-		return adapter.ReadResult{Candidate: c, NextCursor: w.next()}, nil
+		next, err := w.next()
+		if err != nil {
+			return nil, err
+		}
+		return adapter.ReadResult{Candidate: c, NextCursor: next}, nil
 	}
 	return nil, errors.New("session was not found in the selected project")
 }

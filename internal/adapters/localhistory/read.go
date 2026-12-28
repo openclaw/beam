@@ -233,36 +233,52 @@ func Message(role, text string) []Item {
 	return nil
 }
 
-// Cursor binds a position to an adapter, exact selection, and projected read generation.
+// A cursor binds a position to the adapter, selection and entire projected
+// history. A complete first response needs no revision. The wire byte budget
+// can still shorten a read after the item limit has been applied.
 type window struct {
 	start, end, length int
-	revision           string
+	key, revision      string
+	values             any
 }
 
-func (w window) next() string {
-	if w.end >= w.length {
-		return ""
+func (w *window) ensureRevision() error {
+	if w.revision != "" {
+		return nil
 	}
-	return base64.RawURLEncoding.EncodeToString([]byte(w.revision + ":" + strconv.Itoa(w.end)))
+	h := sha256.New()
+	h.Write([]byte(w.key))
+	h.Write([]byte{0})
+	if err := json.NewEncoder(h).Encode(w.values); err != nil {
+		return err
+	}
+	w.revision = hex.EncodeToString(h.Sum(nil)[:16])
+	return nil
+}
+
+func (w *window) next() (string, error) {
+	if w.end >= w.length {
+		return "", nil
+	}
+	if err := w.ensureRevision(); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(w.revision + ":" + strconv.Itoa(w.end))), nil
 }
 
 func page(key string, values any, length int, cursor string, limit int) (window, error) {
-	h := sha256.New()
-	h.Write([]byte(key))
-	h.Write([]byte{0})
-	if err := json.NewEncoder(h).Encode(values); err != nil {
-		return window{}, err
-	}
-	rev := hex.EncodeToString(h.Sum(nil)[:16])
-	start := 0
+	w := window{length: length, key: key, values: values}
 	if cursor != "" {
+		if err := w.ensureRevision(); err != nil {
+			return window{}, err
+		}
 		raw, err := base64.RawURLEncoding.DecodeString(cursor)
 		r, offset, ok := strings.Cut(string(raw), ":")
-		if err != nil || !ok || r != rev {
+		if err != nil || !ok || r != w.revision {
 			return window{}, errors.New("source_changed")
 		}
-		start, err = strconv.Atoi(offset)
-		if err != nil || start < 0 || start > length {
+		w.start, err = strconv.Atoi(offset)
+		if err != nil || w.start < 0 || w.start > length {
 			return window{}, errors.New("invalid cursor")
 		}
 	}
@@ -272,5 +288,6 @@ func page(key string, values any, length int, cursor string, limit int) (window,
 	if limit < 1 || limit > 200 {
 		return window{}, errors.New("limit must be 1..200")
 	}
-	return window{start: start, end: min(start+limit, length), length: length, revision: rev}, nil
+	w.end = min(w.start+limit, length)
+	return w, nil
 }
