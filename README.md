@@ -177,6 +177,7 @@ beam adapter test --in opencode --json
 ## Build an integration
 
 - Give an agent the [Beam skill](integrations/skill/SKILL.md) to select, review, and transfer a session.
+- To share the current Claude Code or Codex session or use existing Gateway hooks, [install the bundled Beam skill](integrations/skill/README.md#install).
 - Connect an executable with `--adapter name=/path/to/executable`. Use the [stdio contract](docs/standalone-beam.md#cli-and-third-party-adapter-contract), [schemas](schema), and [conformance fixtures](conformance/packet) to test it.
 - For cleaning alone, run `beam-clean clean --protocol 1`. It reads a [candidate](schema/packet-candidate-v1.schema.json) from stdin, writes the packet to stdout, and reports omissions on stderr. Release archives include [redistribution notices](CLEANER-NOTICE.txt).
 
