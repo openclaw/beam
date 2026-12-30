@@ -1,11 +1,11 @@
 ---
 name: beam
-description: Copy reviewed conversation history between coding harnesses, share a snapshot, or transfer a conversation to an authenticated Beam receiver when the user asks.
+description: Copy reviewed conversation history between coding harnesses or share, hand off, and continue a coding session on an authenticated Beam receiver when the user asks.
 ---
 
 # Beam
 
-Use the installed `beam` executable. Run `beam doctor --json` to see which harnesses can read, import, stage, or send on this machine.
+Use the native `beam` executable for reviewed packets, selected files, and transfers between harnesses. Run `beam doctor --json` to see which harnesses can read, import, stage, or send on this machine. For the current local Claude Code or Codex session and existing OpenClaw Gateway hooks, use the bundled sender below.
 
 ## Include images and files
 
@@ -42,3 +42,28 @@ A Codex import restores a new paused native goal with fresh usage counters. Give
 ## Share or hand off
 
 Use `beam share reviewed.beam.json --to "$endpoint"` for a snapshot. Use `beam handoff reviewed.beam.json --to "$endpoint"` when the user asks to release the source to that receiver. Return its receipt and link. On a lost receipt, reconcile the existing operation with the same endpoint and state. A remote receiver authenticates the current caller independently of any speakers quoted in the packet.
+
+## Publish the current session to OpenClaw
+
+Use the bundled sender when the user explicitly asks to beam, publish, or share the current local Claude Code or Codex session with an authenticated OpenClaw receiver. Obtain the exact endpoint first. Require HTTPS except for loopback development. Set `BEAM_SKILL_DIR` to the installed directory containing this file. Use Node 22.13 or newer for handoff state.
+
+```sh
+node "$BEAM_SKILL_DIR/scripts/beam" publish \
+  --endpoint "$BEAM_ENDPOINT" --thread-id "$CODEX_THREAD_ID"
+```
+
+Use `--session-id "$CLAUDE_SESSION_ID"` for Claude Code or `--session PATH` for an explicit source transcript. Omitting a selector allows discovery. Supply only a known nonempty value if you pass a selector, endpoint, state file, or profile directory. The sender resolves exact source IDs and stops when they are missing or ambiguous. `--dry-run` shows the sanitized payload locally without sending or changing ownership.
+
+`publish` hands off by default. Add `--snapshot` for a read-only share, or `--snapshot --complete` to finalize a snapshot. The sender cleans the transcript locally and omits files, images, reasoning, raw tool inputs and outputs, and credentials. If omitted assets are essential, tell the user before sending. A compatible native `beam` on PATH handles supported Gateway transport. The bundled sender still works with custom upload URLs and when the native protocol is unavailable.
+
+Use the caller's own authentication. Guests use personal Cloudflare Access or `BEAM_ACCESS_TOKEN`. The Gateway token path is for authorized operators. Return the receipt link and a short disclosure of the share or handoff, message count, truncation, and any omitted assets. If `canView` is false, explain that the link is for authorized Team operators. On an uncertain upload, reconcile the operation before retrying.
+
+## Live logical handoff
+
+A successful handoff releases the source identity to one durable Team conversation. A receiver without handoff support gets a snapshot and the source stays active. For a released Beam, use `read` and `continue` with `--beam-id ID` and an existing, authorized `--profile-dir PATH` for that Gateway. `continue` also takes `--message TEXT`. Keep the returned request ID and reuse it with `--request-id ID` after an uncertain continuation. The original harness remains running. Use Team for further work on the handed-off identity.
+
+For a pending handoff, use `handoff --endpoint "$BEAM_ENDPOINT" --beam-id ID` with the same state, even if the source transcript is gone. Preserve the SQLite journal and reconcile deleted or reset destinations. The default is `$HOME/.local/state/openclaw-beam/handoffs.sqlite`, with `--state FILE` or `BEAM_STATE` for an explicit store. A failed native operation may have committed remotely. Consult the journal before retrying.
+
+## Live hooks
+
+Configure hooks only when the user explicitly requests persistent updates. The bundled `hook` command publishes snapshots and uses the host's supplied `transcript_path` when present. Hooks never hand off or start interactive authentication. Use the [Claude Code](references/claude-code-hooks.json) and [Codex](references/codex-hooks.toml) templates. See [installation, authentication, and recovery](README.md) for the complete sender workflow.

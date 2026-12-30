@@ -59,6 +59,27 @@ jobs:
             "$py" -I -B conformance/e2e/hf_sink_test.py --beam "$binary" --check-viewer HFSinkTest.test_native_cli_round_trip
             "$py" -I -B conformance/e2e/hf_sink_fixture.py --beam "$binary" --dataset fixture/reviews --check-loader
           fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: "26.15.1"
+      - name: Check out the released Gateway sender fixture
+        uses: actions/checkout@3d3c42e5aac5ca805825da76410c181273ba90b1 # v7.0.1
+        if: runner.os == 'Linux'
+        with:
+          repository: openclaw/agent-skills
+          ref: a056640843cb9b7701a451c2d43ef554709ab988 # v0.7.0
+          path: .beam-v1-skill
+          sparse-checkout: skills/beam
+          persist-credentials: false
+      - name: Test the installable Beam Gateway sender
+        if: runner.os == 'Linux'
+        env:
+          BEAM_TEST_V1_SKILL: ${{ github.workspace }}/.beam-v1-skill/skills/beam
+        shell: bash
+        run: |
+          export BEAM_TEST_NATIVE_CLI="$RUNNER_TEMP/beam"
+          node --test integrations/skill/scripts/*.test.mjs
   schema:
     runs-on: ubuntu-latest
     timeout-minutes: 5

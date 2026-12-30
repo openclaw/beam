@@ -60,9 +60,9 @@ The [Pages workflow](../.github/workflows/pages.yml) pins acpx 0.22.0, OpenCode 
 
 | Repository | Current owner and contract |
 | --- | --- |
-| `openclaw/beam` | Owns the Go CLI, cleaner, schemas, harness adapters, receiver client, conformance fixtures, skill assets and one-page website. |
+| `openclaw/beam` | Owns the Go CLI, cleaner, schemas, harness adapters, receiver client, conformance fixtures, and [installable Beam skill](../integrations/skill/README.md). The skill preserves the Gateway sender's hook entry point, arguments and receipts. It delegates Gateway transport to a compatible Beam executable on PATH and bundles a sender for installations without that native protocol. |
 | `openclaw/openclaw` | Bundles the default-off Beam plugin and verified native cleaner. The plugin owns receiver policy, catalog projection and mirroring. The Gateway owns verified caller identity, catalog access and Team sessions. [Bundled cleaner](https://github.com/openclaw/openclaw/pull/204593) |
-| `openclaw/agent-skills` | Keeps the installed hook entry point, legacy arguments and receipts. The skill delegates Gateway transport to a compatible Beam executable on PATH and retains its bundled sender for older installations. [Installed skill bridge](https://github.com/openclaw/agent-skills/pull/407) |
+| `openclaw/agent-skills` | Published the original Gateway sender. [Pinned historical installations](https://github.com/openclaw/agent-skills/tree/v0.13.0/skills/beam) retain their original installer and sender. |
 
 The standalone repository contains these implementation directories.
 
